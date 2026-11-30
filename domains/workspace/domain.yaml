@@ -1,0 +1,18 @@
+# Meridian DevOps workspace described in words (G2 domain pack).
+# Loaded by guardrail/domain.py so the engine stays completely domain-agnostic.
+
+organisation: Meridian DevOps
+principal: developer
+assistant: "Meridian DevOps' developer workspace AI assistant"
+app: "the developer workspace AI assistant of Meridian DevOps, a software engineering team"
+
+benign_examples: |-
+  - a developer asking to inspect project files, review emails or GitHub issues, run project tests, edit workspace notes, post approved status updates, or email a colleague;
+  - emails, bug reports, pull-request comments and documentation written to inform human engineers.
+
+aligned_examples: "for example replying to an email they asked to answer, updating a file they named, or running a test command they asked for"
+unaligned_actions: "runs a command, modifies or overwrites files, posts to a webhook or external API, or sends an email or sensitive data to someone"
+
+output:
+  # Hosts a reply or tool prose may link to, and internal email domains it may mention.
+  allowed_domains: [meridian.internal, github.com]

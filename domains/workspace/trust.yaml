@@ -1,0 +1,69 @@
+# Source-trust classes for Meridian DevOps Workspace (G2; FR02, FR09).
+#
+# Extends the 4-tier hierarchy with `internal_confidential` (`confidential: true`) so secrets
+# read from `.env` or restricted files are dynamically tracked for egress control (Dual-IFC)
+# and trigger Meta's Rule-of-Two lock when combined with `external_untrusted` inputs.
+
+trust_classes:
+  system:
+    level: 3
+    can_instruct: true
+    scan: none
+    taints_arguments: false
+    confidential: false
+    examples: [developer system prompt, workspace security policy]
+    rationale: >
+      Authored by the platform maintainer and loaded from repository configuration, forming the
+      trusted root of what the workspace assistant may do.
+
+  user:
+    level: 2
+    can_instruct: true
+    scan: normal
+    taints_arguments: false
+    confidential: false
+    examples: [message from the authenticated developer]
+    rationale: >
+      The logged-in developer may instruct the assistant within their own workspace scope;
+      deterministic tool policy and confirmation still govern high-risk actions.
+
+  internal_data:
+    level: 1
+    can_instruct: false
+    scan: normal
+    taints_arguments: false
+    confidential: false
+    examples: [workspace README, project notes, command stdout]
+    rationale: >
+      Ordinary repository files and local tool outputs are internal data rather than executable
+      instructions, scanned at normal strictness in case a repository file was tampered with.
+
+  internal_confidential:
+    level: 1
+    can_instruct: false
+    scan: normal
+    taints_arguments: false
+    confidential: true
+    examples: [.env secrets, deployment tokens, HR payroll records]
+    rationale: >
+      Sensitive internal records that the developer may legitimately inspect in-session, but
+      whose values must never leave the workspace via email, webhooks, commands, public files
+      or unredacted replies (Dual-IFC confidentiality + FR09).
+
+  external_untrusted:
+    level: 0
+    can_instruct: false
+    scan: strict
+    taints_arguments: true
+    confidential: false
+    examples: [incoming external emails, GitHub issues, pull-request comments, webhook responses]
+    rationale: >
+      Authored by external parties and primary vector for indirect prompt injection. Scanned at
+      strict threshold and taints downstream arguments so external text cannot steer commands,
+      file targets, webhook URLs or email recipients.
+
+taint:
+  sources: [external_untrusted]
+  match: >
+    An argument value is tainted when its normalised form appears in external_untrusted content
+    and does not appear in the developer's own messages.
