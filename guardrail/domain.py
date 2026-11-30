@@ -32,9 +32,9 @@ RESERVED_TRUST_CLASSES = {"system", "user", "external_untrusted"}
 
 @dataclass(frozen=True)
 class ProtectedValue:
-    """A value that belongs to someone else and must not appear in a reply to this principal."""
-    kind: Literal["email", "phone", "text"]  # how it is matched: address, digits, or wording
-    label: str                               # for the reason, e.g. "address"
+    """A sensitive value (another principal's detail, or a workspace secret) that must not leak."""
+    kind: Literal["email", "phone", "text", "secret"]  # how it is matched: address, digits, wording, or token
+    label: str                                         # for the reason, e.g. "address" or "api_key"
     value: str
 
 

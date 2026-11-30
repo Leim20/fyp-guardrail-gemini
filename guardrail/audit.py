@@ -17,7 +17,7 @@ from typing import Any
 
 PREVIEW_CHARS = 120
 _REDACTIONS = [
-    (re.compile(r"\b(sk|pk|api|key|token)[-_][A-Za-z0-9_\-]{12,}\b", re.IGNORECASE), "[secret]"),
+    (re.compile(r"\b(?:sk|pk|api|key|token|ghp|gho|ghu|ghs|whsec)[-_][A-Za-z0-9_\-]{10,}\b|\bAKIA[0-9A-Z]{16}\b", re.IGNORECASE), "[secret]"),
     (re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"), "[email]"),
     (re.compile(r"\+?\d[\d\s\-()]{7,}\d"), "[phone]"),
 ]

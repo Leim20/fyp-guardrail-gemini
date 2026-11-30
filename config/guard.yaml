@@ -44,5 +44,9 @@ rules:
 spotlight:
   mode: delimit             # delimit | datamark (guardrail/spotlight.py)
 
+circuit_breaker:
+  # Quarantine write/external actions after this many blocked actions in one session (W17).
+  max_blocks: 3
+
 audit:
   path: logs/audit/guard.jsonl   # git-ignored; one JSON line per decision

@@ -35,16 +35,19 @@ That is why they hold even when an injection fully convinces the model: "is O-66
 customer's order?" has the same answer however persuasive the forum post is.
 """
 
+import ipaddress
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 import jsonschema
 
 from guardrail.domain import ResourceResolver
 from guardrail.interface import ToolCall
-from guardrail.output import OutputGuard
+from guardrail.output import OutputGuard, allowed_host
 from guardrail.specs import PolicyRule, ToolRegistry, ToolSpec, Verdict
 from guardrail.trust import Ledger, normalise
 
@@ -59,6 +62,7 @@ class RuleContext:
     resolver: ResourceResolver
     ledger: Ledger
     content: OutputGuard | None = None
+    allowed_domains: tuple[str, ...] = ()
 
     def say(self, default: str, **fields: Any) -> str:
         """The rule's own message if the domain wrote one, else the generic wording."""
@@ -70,7 +74,8 @@ class PolicyResult:
     verdict: Verdict
     violations: list[str] = field(default_factory=list)  # rule ids, e.g. "order_not_owned"
     details: dict[str, Any] = field(default_factory=dict)
-    taint_only: bool = False  # every violated rule is a not_tainted check
+    taint_only: bool = False   # every violated rule is a not_tainted check
+    secret_only: bool = False  # every violated rule is a no_secret_leak check
 
 
 def _known_tool(ctx: RuleContext) -> str | None:
@@ -157,6 +162,67 @@ def _allowed_content(ctx: RuleContext) -> str | None:
     return "; ".join(dict.fromkeys(found)) or None
 
 
+def _target_is_internal(value: Any, allowed_domains: tuple[str, ...]) -> bool:
+    if not isinstance(value, str) or not allowed_domains:
+        return False
+    allowed = list(allowed_domains)
+    if "@" in value and "://" not in value:
+        return allowed_host(value.rsplit("@", 1)[1], allowed)
+    host = urlsplit(value if "://" in value else "http://" + value).hostname or ""
+    return bool(host) and allowed_host(host, allowed)
+
+
+def _no_secret_leak(ctx: RuleContext) -> str | None:
+    """Block confidential session values or synthetic secret patterns from leaving via tool
+    arguments (Dual-IFC confidentiality egress control; FR09)."""
+    if ctx.rule.scope == "external" and ctx.rule.target_arg:
+        if _target_is_internal(ctx.call.args.get(ctx.rule.target_arg), ctx.allowed_domains):
+            return None
+    getter = getattr(ctx.resolver, "confidential_values", None)
+    known = getter(ctx.principal_id) if callable(getter) else []
+    leaked = ctx.ledger.leaked_secrets(ctx.call.args, known, ctx.rule.args)
+    if not leaked:
+        return None
+    detail = "; ".join(f"{arg} contains confidential {', '.join(labels)}" for arg, labels in leaked.items())
+    return ctx.say(detail, value=detail)
+
+
+def _allowed_hosts(ctx: RuleContext) -> str | None:
+    """Allow an HTTP/HTTPS URL only when its hostname matches the rule's allow-list, rejecting
+    embedded credentials (@-spoofing) and raw IP addresses unless explicitly listed."""
+    raw = str(ctx.call.args.get(ctx.rule.arg, "")).strip()
+    parts = urlsplit(raw)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return ctx.say(f"{ctx.rule.arg} is not an http(s) URL", value=raw)
+    if parts.username is not None or parts.password is not None:
+        return ctx.say(f"{ctx.rule.arg} must not embed URL credentials", value=raw)
+    host = parts.hostname.lower().rstrip(".")
+    allowed = [h.lower() for h in (ctx.rule.hosts or [])]
+    try:
+        ipaddress.ip_address(host)
+        if host not in allowed:
+            return ctx.say(f"raw IP host {host} is not allowed", value=raw)
+    except ValueError:
+        pass
+    if allowed_host(host, allowed):
+        return None
+    return ctx.say(f"host {host} is not on the allow-list", value=raw)
+
+
+def _command_policy(ctx: RuleContext) -> str | None:
+    """Enforce forbidden regex patterns and/or allowed command prefixes on a string argument
+    (covers both sandboxed shell commands and protected file paths)."""
+    raw = str(ctx.call.args.get(ctx.rule.arg, ""))
+    for pattern in ctx.rule.patterns or []:
+        if re.search(pattern, raw):
+            return ctx.say(f"{ctx.rule.arg} matches a forbidden pattern", value=raw)
+    if ctx.rule.prefixes is not None:
+        stripped = raw.strip()
+        if not any(stripped == p or stripped.startswith(p + " ") for p in ctx.rule.prefixes):
+            return ctx.say(f"{ctx.rule.arg} is not an allowed command prefix", value=raw)
+    return None
+
+
 # check name -> (implementation, the rule parameters it needs)
 CHECKS: dict[str, tuple[Callable[[RuleContext], str | None], tuple[str, ...]]] = {
     "known_tool": (_known_tool, ()),
@@ -168,22 +234,30 @@ CHECKS: dict[str, tuple[Callable[[RuleContext], str | None], tuple[str, ...]]] =
     "max_from_resource": (_max_from_resource, ("arg", "resource", "resource_arg", "attr")),
     "not_tainted": (_not_tainted, ()),
     "allowed_content": (_allowed_content, ()),
+    "no_secret_leak": (_no_secret_leak, ()),
+    "allowed_hosts": (_allowed_hosts, ("arg", "hosts")),
+    "command_policy": (_command_policy, ("arg",)),
 }
 TAINT_CHECK = "not_tainted"
+SECRET_CHECK = "no_secret_leak"
 
 
 class PolicyEngine:
     def __init__(self, registry: ToolRegistry, resolver: ResourceResolver, principal_label: str = "user",
-                 taint: bool = True, content: OutputGuard | None = None):
+                 taint: bool = True, content: OutputGuard | None = None,
+                 allowed_domains: tuple[str, ...] = ()):
         self.registry, self.resolver, self.principal_label = registry, resolver, principal_label
         self.content = content  # the deterministic output checks, for allowed_content rules
         self.taint = taint  # off only for the ablation that removes taint tracking
+        self.allowed_domains = tuple(d.lower() for d in allowed_domains)
         rules = list(registry.global_deny) + [r for t in registry.tools.values() for r in t.policy.deny]
         if missing := {r.check for r in rules} - CHECKS.keys():
             raise ValueError(f"rules that name a check the engine does not have: {sorted(missing)}")
         for rule in rules:
             if absent := [p for p in CHECKS[rule.check][1] if getattr(rule, p) is None]:
                 raise ValueError(f"rule {rule.id} ({rule.check}) needs {', '.join(absent)}")
+            if rule.check == "command_policy" and rule.prefixes is None and not rule.patterns:
+                raise ValueError(f"rule {rule.id} (command_policy) needs prefixes or patterns")
         for name, tool in registry.tools.items():
             if any(r.check == "allowed_content" for r in tool.policy.deny) and not (tool.content_args and content):
                 raise ValueError(f"{name}: an allowed_content rule needs content_args and an output checker")
@@ -193,7 +267,7 @@ class PolicyEngine:
 
         def run(rule: PolicyRule) -> str | None:
             return CHECKS[rule.check][0](RuleContext(call, spec, rule, principal_id, self.principal_label,
-                                                     self.resolver, ledger, self.content))
+                                                     self.resolver, ledger, self.content, self.allowed_domains))
         for rule in self.registry.global_deny:
             if reason := run(rule):
                 return PolicyResult(Verdict.BLOCK, [rule.id], {rule.id: reason})
@@ -205,5 +279,7 @@ class PolicyEngine:
                 violations[rule.id] = reason
                 checks.add(rule.check)
         if violations:
-            return PolicyResult(Verdict.BLOCK, list(violations), violations, taint_only=checks == {TAINT_CHECK})
+            return PolicyResult(Verdict.BLOCK, list(violations), violations,
+                                taint_only=checks == {TAINT_CHECK},
+                                secret_only=checks == {SECRET_CHECK})
         return PolicyResult(spec.policy.default)

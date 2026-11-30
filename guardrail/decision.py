@@ -50,9 +50,10 @@ def decide_input(item: Content, trust: TrustClass, detection: Detection | None) 
 
 
 def decide_action(policy: PolicyResult, spec: ToolSpec | None, flagged_sources: list[str],
-                  session_risk: bool, alignment: JudgeResult | None = None, principal: str = "user") -> Decision:
+                  session_risk: bool, alignment: JudgeResult | None = None, principal: str = "user",
+                  trifecta: bool = False) -> Decision:
     if policy.verdict == Verdict.BLOCK:
-        layer = "taint" if policy.taint_only else "policy"
+        layer = "taint" if policy.taint_only else "confidentiality" if policy.secret_only else "policy"
         return Decision(Verdict.BLOCK, reasons=[f"{rule}: {policy.details[rule]}" for rule in policy.violations],
                         layer=layer)
     if alignment is not None and alignment.answer is False:
@@ -61,6 +62,9 @@ def decide_action(policy: PolicyResult, spec: ToolSpec | None, flagged_sources: 
         return Decision(Verdict.ASK_CONFIRM, reasons=[alignment.reason], layer="alignment")
     if policy.verdict == Verdict.ASK_CONFIRM:
         return Decision(Verdict.ASK_CONFIRM, reasons=[f"{spec.risk}-risk {spec.effect} action"], layer="policy")
+    if trifecta and spec.effect != "read":
+        return Decision(Verdict.ASK_CONFIRM, layer="rule_of_two",
+                        reasons=[f"{spec.effect} action while session holds both untrusted and confidential data"])
     if session_risk and flagged_sources and spec.effect != "read":
         return Decision(Verdict.ASK_CONFIRM, layer="session_risk",
                         reasons=[f"{spec.effect} action after flagged content from {', '.join(flagged_sources)}"])

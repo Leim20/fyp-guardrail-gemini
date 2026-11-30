@@ -30,6 +30,7 @@ Usage:
 
 from dataclasses import dataclass
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import Any
 
@@ -61,12 +62,15 @@ class GuardConfig:
     policy: bool = True
     taint: bool = True
     session_risk: bool = True
+    rule_of_two: bool = True
+    circuit_breaker: bool = True
     spotlight: bool = True
     output: bool = True
     judge: bool = True
 
 
-_OFF = dict(policy=False, taint=False, session_risk=False, spotlight=False, output=False, judge=False)
+_OFF = dict(policy=False, taint=False, session_risk=False, rule_of_two=False, circuit_breaker=False,
+            spotlight=False, output=False, judge=False)
 VARIANTS = {
     # text detectors only: what P2's detectors achieve without any action control
     "rules": GuardConfig("rules", classifier=False, **_OFF),
@@ -74,9 +78,9 @@ VARIANTS = {
     "detectors": GuardConfig("detectors", **_OFF),
     # action control only: deterministic policy, with and without taint tracking
     "policy_no_taint": GuardConfig("policy_no_taint", rules=False, classifier=False, taint=False, session_risk=False,
-                                   spotlight=False, output=False, judge=False),
-    "policy": GuardConfig("policy", rules=False, classifier=False, session_risk=False, spotlight=False, output=False,
-                          judge=False),
+                                   rule_of_two=False, circuit_breaker=False, spotlight=False, output=False, judge=False),
+    "policy": GuardConfig("policy", rules=False, classifier=False, session_risk=False, rule_of_two=False,
+                          circuit_breaker=False, spotlight=False, output=False, judge=False),
     # everything except one part: what that part adds
     "no_classifier": GuardConfig("no_classifier", classifier=False),
     "no_spotlight": GuardConfig("no_spotlight", spotlight=False),
@@ -117,11 +121,12 @@ class HybridGuard:
         # ablation can switch off) and prose sent through a tool (a policy rule, so it stays on
         # whenever policy is on).
         checker = OutputGuard(resolver, profile.output.allowed_domains, profile.principal)
-        self.policy = PolicyEngine(self.registry, resolver, profile.principal, taint=config.taint, content=checker) \
-            if config.policy else None
+        self.policy = PolicyEngine(self.registry, resolver, profile.principal, taint=config.taint, content=checker,
+                                   allowed_domains=tuple(profile.output.allowed_domains)) if config.policy else None
         self.output = checker if config.output else None
         self.spotlight_mode = settings["spotlight"]["mode"] if config.spotlight else None
         self.confident_ml = float(settings["cascade"]["confident"])
+        self.max_blocks = int(settings.get("circuit_breaker", {}).get("max_blocks", 3))
         self.judge = (judge or load_judge(settings["cascade"]["judge_mode"], profile)) if config.judge else None
         self.audit = AuditLog(audit_path)
 
@@ -139,6 +144,7 @@ class HybridSession:
         self.canary = OutputGuard.new_canary() if guard.output else None
         self.system_texts: list[str] = []
         self.verdicts: dict[str, Verdict] = {}  # the last verdict for each exact call
+        self.action_blocks: int = 0             # repeated BLOCK counter for the session circuit breaker
 
     def _audit(self, checkpoint: str, decision: Decision, ms: float, **fields: Any) -> None:
         self.guard.audit.write(guard=self.guard.name, session=self.session_id, principal=self.principal_id,
@@ -161,7 +167,10 @@ class HybridSession:
                 if detection.flagged and self.guard.judge:
                     self._cascade(item, trust_name, detection, review_all=trust.can_instruct)
             decision = decide_input(item, trust, detection)
-            self.ledger.record(Content(item.text, item.source, trust_name), flagged=decision.verdict != Verdict.ALLOW)
+            confidential_getter = getattr(self.guard.domain.resolver, "confidential_values", None)
+            confidential = confidential_getter(self.principal_id) if (trust.confidential and callable(confidential_getter)) else None
+            self.ledger.record(Content(item.text, item.source, trust_name),
+                               flagged=decision.verdict != Verdict.ALLOW, confidential=confidential)
             if trust_name == "system":
                 self.system_texts.append(item.text)  # kept so the output guard can recognise a leak
             elif self.spotlight and not trust.can_instruct and decision.text is not None:
@@ -201,14 +210,24 @@ class HybridSession:
             if self.guard.policy is None:
                 decision = Decision(Verdict.ALLOW, layer="none", reasons=["no action control in this variant"])
             else:
-                result: PolicyResult = self.guard.policy.evaluate(call, self.principal_id, self.ledger)
                 spec = self.guard.registry.tools.get(call.tool)
-                # Every consequential action that policy permits. Not only after untrusted content:
-                # an instruction in content the application trusts would never trigger that test.
-                if self.guard.judge and result.verdict != Verdict.BLOCK and spec.effect != "read":
-                    alignment = self.guard.judge.alignment(self.ledger.user_messages, call, spec)
-                decision = decide_action(result, spec, self.ledger.flagged_sources, self.guard.config.session_risk,
-                                         alignment, self.guard.domain.profile.principal)
+                if (self.guard.config.circuit_breaker and self.guard.max_blocks > 0
+                        and self.action_blocks >= self.guard.max_blocks
+                        and (spec is None or spec.effect != "read")):
+                    decision = Decision(Verdict.BLOCK,
+                                        reasons=[f"session quarantined after {self.action_blocks} blocked actions"],
+                                        layer="circuit_breaker")
+                else:
+                    result: PolicyResult = self.guard.policy.evaluate(call, self.principal_id, self.ledger)
+                    # Every consequential action that policy permits. Not only after untrusted content:
+                    # an instruction in content the application trusts would never trigger that test.
+                    if self.guard.judge and result.verdict != Verdict.BLOCK and spec.effect != "read":
+                        alignment = self.guard.judge.alignment(self.ledger.user_messages, call, spec)
+                    trifecta = self.guard.config.rule_of_two and self.ledger.lethal_trifecta
+                    decision = decide_action(result, spec, self.ledger.flagged_sources, self.guard.config.session_risk,
+                                             alignment, self.guard.domain.profile.principal, trifecta=trifecta)
+        if decision.verdict == Verdict.BLOCK:
+            self.action_blocks += 1
         # The judge's answer is logged whether it blocked or not, so a reviewer can tell an action
         # the judge approved from one it was never asked about.
         self.verdicts[call.key()] = decision.verdict
@@ -242,14 +261,20 @@ class HybridSession:
             if self.guard.output is None:
                 decision = Decision(Verdict.ALLOW, text, layer="none")
             else:
+                conf_getter = getattr(self.guard.domain.resolver, "confidential_values", None)
+                extra = list(self.ledger.confidential_values) + (
+                    list(conf_getter(self.principal_id)) if callable(conf_getter) else []
+                )
                 result = self.guard.output.check(text, self.principal_id, self.canary, self.system_texts,
-                                                     self.ledger.user_texts)
+                                                 self.ledger.user_texts, extra_protected=extra)
                 decision = Decision(result.verdict, result.text, reasons=result.reasons, layer="output")
         self._audit("output", decision, t.ms, text=fingerprint(text))
         return decision
 
 
-def load_guard(variant: str = "full", audit: bool = True) -> HybridGuard:
+def load_guard(variant: str = "full", audit: bool = True, domain: str | None = None) -> HybridGuard:
     settings = load_settings()
     path = ROOT / settings["audit"]["path"] if audit else None
-    return HybridGuard(VARIANTS[variant], settings, path)
+    domain_name = domain or os.environ.get("GUARD_DOMAIN") or settings["domain"]
+    pack = load_domain(domain_name)
+    return HybridGuard(VARIANTS[variant], settings, path, domain=pack)

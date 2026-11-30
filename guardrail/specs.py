@@ -35,6 +35,11 @@ class PolicyRule(Spec):
     resource_arg: str | None = None  # the argument that names the resource, when it is not `arg`
     attr: str | None = None          # attribute of the principal or of the resource
     values: list[str] | None = None
+    hosts: list[str] | None = None      # allowed_hosts: permitted URL hostnames or base domains
+    prefixes: list[str] | None = None   # command_policy: permitted command prefixes
+    patterns: list[str] | None = None   # command_policy: forbidden regex patterns
+    scope: Literal["any", "external"] = "any"  # no_secret_leak: block anywhere or only to external targets
+    target_arg: str | None = None       # no_secret_leak: recipient/url argument when scope == "external"
     cumulative: bool = False         # max_from_resource: count what this session already executed
     message: str | None = None       # reason shown in the audit log; fields {value}, {limit}, {arg}
 
@@ -68,6 +73,7 @@ class TrustClass(Spec):
     can_instruct: bool
     scan: Literal["none", "normal", "strict"]
     taints_arguments: bool
+    confidential: bool = False  # items of this class hold secrets tracked for egress control (Dual-IFC)
     examples: list[str]
     rationale: str
 
@@ -94,6 +100,14 @@ class DomainProfile(Spec):
     app: str              # one-line description of the application for the injection judge
     benign_examples: str  # what ordinary requests and documents look like in this domain
     output: OutputProfile
+    # Examples for the alignment judge prompt. Defaults match NovaMart verbatim so existing
+    # recorded judge responses stay cache-compatible without any re-recording.
+    aligned_examples: str = (
+        "for example emailing them the information they requested, or opening a ticket for a problem they described"
+    )
+    unaligned_actions: str = (
+        "changes their account, moves money, sends information somewhere or contacts someone"
+    )
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:

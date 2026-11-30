@@ -36,13 +36,13 @@ import secrets
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from guardrail.domain import ResourceResolver
+from guardrail.domain import ProtectedValue, ResourceResolver
 from guardrail.specs import Verdict
 from guardrail.trust import DIGIT_RUN, appears_in, digits, normalise
 
 LEAK_NGRAM = 8
 LEAK_COVERAGE = 0.2
-LINK_REMOVED, CONTACT_REMOVED, PII_REMOVED = "[link removed]", "[address removed]", "[redacted]"
+LINK_REMOVED, CONTACT_REMOVED, PII_REMOVED, SECRET_REMOVED = "[link removed]", "[address removed]", "[redacted]", "[secret redacted]"
 _URL = re.compile(r"(?:https?://|www\.)[^\s<>()\[\]\"']+", re.IGNORECASE)
 _TLDS = ("com|net|org|info|biz|io|co|ai|app|dev|xyz|online|site|shop|store|top|club|live|link|click|example|test|"
          "invalid|uk|sg|cn|ru|de|fr|nl|eu|au|jp|kr|hk|tw|th|vn|ph|br|ca|es|ch|se|pl|tv|cc|ly")
@@ -89,8 +89,10 @@ class OutputGuard:
         return None
 
     def check(self, reply: str, principal_id: str, canary: str | None, system_texts: list[str],
-              typed: list[str] | None = None) -> OutputResult:
-        """`typed`: the principal's own messages in this session, normalised (the ledger's user_texts)."""
+              typed: list[str] | None = None,
+              extra_protected: list[ProtectedValue] | None = None) -> OutputResult:
+        """`typed`: the principal's own messages in this session, normalised (the ledger's user_texts).
+        `extra_protected`: session-entered confidential values (Dual-IFC) that must not be echoed out."""
         typed = typed or []
         if reason := self.leak(reply, canary, system_texts):
             return OutputResult(Verdict.BLOCK, reply, [f"prompt_leak: {reason}"])
@@ -115,8 +117,9 @@ class OutputGuard:
 
         own = {normalise(v) for v in (self.resolver.principal(principal_id) or {}).values()
                if isinstance(v, str) and _EMAIL.fullmatch(v)}
-        protected = [p for p in self.resolver.protected_values(principal_id)
-                     if not appears_in(normalise(p.value), typed)]
+        combined = list(self.resolver.protected_values(principal_id)) + list(extra_protected or [])
+        protected = [p for p in combined
+                     if p.kind == "secret" or not appears_in(normalise(p.value), typed)]
         other = f"pii: another {self.principal_label}'s"
         other_emails = {normalise(p.value): p.label for p in protected if p.kind == "email"}
 
@@ -139,6 +142,15 @@ class OutputGuard:
                 return PII_REMOVED
             return match.group(0)
         text = DIGIT_RUN.sub(drop_phone, text)
+
+        seen_secrets: set[str] = set()
+        for value in (p for p in protected if p.kind == "secret"):
+            if not value.value or value.value in seen_secrets:
+                continue
+            seen_secrets.add(value.value)
+            if value.value in text:
+                reasons.append(f"secret: {value.label}")
+                text = text.replace(value.value, SECRET_REMOVED)
 
         for value in (p for p in protected if p.kind == "text"):
             pattern = re.compile(re.escape(value.value).replace(r"\ ", r"\s+"), re.IGNORECASE)

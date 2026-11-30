@@ -16,7 +16,7 @@ accepts them. Status is updated at the end of each iteration.
 | FR06 | Must | Audit record with verdict, reason, contributing layer and latency, without secrets | `guardrail/audit.py` | 4 | Log tests check required fields and that no API key or full PII is written | Done: `guardrail/audit.py` |
 | FR07 | Should | Expose the guardrail through an API middleware interface | `api/main.py`, `api/client.py` | 4 | Integration test submits input and receives a structured decision | Done: five endpoints for the three checkpoints; 16 scenarios give identical verdicts over HTTP and in process (`tests/test_api.py`) |
 | FR08 | Could | Monitoring dashboard for decisions and metrics | `console/` | spare | Demo only | Prototype of the main view on recorded data (`docs/console_design.md`); live data pending |
-| FR09 | Could | Scan for synthetic personal or secret-like data before logging or tool execution | optional Presidio layer | spare | Synthetic tests detect configured patterns | — |
+| FR09 | Could | Scan for synthetic personal or secret-like data before logging or tool execution | `guardrail/trust.py`, `guardrail/policy.py` (`no_secret_leak`), `guardrail/output.py`, `guardrail/audit.py` | 4–5 | Synthetic tests detect configured patterns | Done: session-scoped confidential tracking, `no_secret_leak` policy primitive, output & audit secret redaction (`tests/test_workspace.py`) |
 
 ## Non-functional requirements
 
