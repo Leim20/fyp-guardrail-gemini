@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>guardrail console</title>
+  <title>Parapet monitor</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/app.css">
   <!-- Set the saved theme before the first paint, so the page never flashes the other one. -->
@@ -13,7 +14,9 @@
 </head>
 <body>
   <header class="status" id="status" aria-label="Totals since this guard configuration was selected">
-    <span class="seg name">guardrail</span>
+    <a class="seg name" href="/" title="Parapet home"><svg viewBox="0 0 22 18" width="16" height="13" aria-hidden="true" style="vertical-align:-1px"><path fill="currentColor" d="M1 4h5v3h2.5V4h5v3H16V4h5v13H1z"/></svg>parapet</a>
+    <nav class="seg pages" aria-label="Pages"><a href="playground.html">playground</a><b>monitor</b><a href="/docs.html">docs</a></nav>
+    <span class="seg" id="modes" title="r switches"><a href="./" data-mode="live">live</a><a href="?replay=1" data-mode="replay">replay</a></span>
     <span class="seg" id="domain"></span>
     <label class="seg"><span class="k">guard</span><select id="variant" aria-label="Guard configuration"></select></label>
     <span class="seg"><span class="k">checks</span><b data-key="checks">0</b></span>
@@ -24,7 +27,7 @@
     <span class="seg" id="harm"><span class="k">got through</span><b data-key="harm">0</b></span>
     <span class="seg"><span class="k">p50</span><b data-key="latency">0.0</b><span class="k">ms</span><span id="spark" aria-hidden="true"></span></span>
     <span class="fill"></span>
-    <span class="seg" id="live" title="The prototype plays back checks recorded from the real guard. A live stream replaces this when the guard is served over HTTP.">
+    <span class="seg" id="live">
       <i>●</i><span id="live-label">replay</span>
     </span>
   </header>
@@ -54,7 +57,7 @@
     <span class="k">run</span>
     <div class="runs" id="runs" role="list"></div>
     <span class="keys" aria-label="Keyboard shortcuts">
-      <kbd>space</kbd>pause <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>speed <kbd>g</kbd>guard <button type="button" class="hint" id="theme-key"><kbd>t</kbd>theme</button> <kbd>↑</kbd><kbd>↓</kbd>select <kbd>f</kbd>follow
+      <kbd>r</kbd>live/replay <kbd>space</kbd>pause <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>speed <kbd>g</kbd>guard <button type="button" class="hint" id="theme-key"><kbd>t</kbd>theme</button> <kbd>↑</kbd><kbd>↓</kbd>select <kbd>f</kbd>follow
     </span>
   </footer>
 

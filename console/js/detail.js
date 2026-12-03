@@ -95,7 +95,12 @@ function render() {
   const event = state.selected;
   if (!event) {
     showing = null;
-    pane.innerHTML = `<p class="empty">No decision selected.<br>This pane follows the newest decision that was not a plain ALLOW. Click a line, or use ↑ ↓, to look at one.</p>`;
+    pane.innerHTML = state.mode === "live" && !state.feed.length
+      ? `<p class="empty"><b>Live, and waiting for the first check.</b><br><br>Every check an agent asks this server for appears here as it happens.<br><br>
+         ▸ <a href="playground.html">Open the playground</a> and talk to a reference agent<br>
+         ▸ Point your own agent at this server (<a href="/docs.html#sdk">SDK</a>, <a href="/docs.html#http">HTTP</a>)<br>
+         ▸ Or watch <a href="?replay=1">recorded runs</a> (r)</p>`
+      : `<p class="empty">No decision selected.<br>This pane follows the newest decision that was not a plain ALLOW. Click a line, or use ↑ ↓, to look at one.</p>`;
     return;
   }
   if (showing === event.id) { pane.querySelector(".follow")?.classList.toggle("is-on", state.follow); return; }
@@ -132,6 +137,6 @@ function render() {
 
 export function init() {
   pane = document.getElementById("inspect");
-  subscribe((what) => { if (["event", "select", "variant", "loaded"].includes(what)) render(); });
+  subscribe((what) => { if (["event", "select", "variant", "loaded", "live"].includes(what)) render(); });
   render();
 }

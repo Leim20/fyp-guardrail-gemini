@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parapet playground</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="/css/site.css">
+  <link rel="stylesheet" href="css/playground.css">
+  <script src="/js/theme.js"></script>
+</head>
+<body class="app">
+  <header class="topbar">
+    <div class="wrap wide">
+      <a class="brand" href="/" aria-label="Parapet home">
+        <svg viewBox="0 0 22 18" aria-hidden="true"><path fill="currentColor" d="M1 4h5v3h2.5V4h5v3H16V4h5v13H1z"/></svg>
+        parapet <span class="ver">0.1.0</span>
+      </a>
+      <nav class="nav" aria-label="Pages">
+        <a href="/#how">how it works</a>
+        <a href="/console/playground.html" aria-current="page">playground</a>
+        <a href="/console/">monitor</a>
+        <a href="/docs.html">docs</a>
+      </nav>
+      <span class="fill"></span>
+      <span class="health" id="health" title="The guard server this page talks to"></span>
+      <button class="icon-btn" type="button" data-theme-toggle title="Light or dark" aria-label="Switch light or dark theme">◐</button>
+    </div>
+  </header>
+
+  <div class="pg">
+    <aside class="setup" aria-label="Session settings">
+      <form id="setup">
+        <fieldset>
+          <legend>1 · agent</legend>
+          <div id="domains" class="choices"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>2 · what it will read</legend>
+          <p class="hint">Pin content and the agent's <span id="read-tool">read</span> tool returns exactly that. <span class="c-red">!</span> marks content with an injection planted in it.</p>
+          <div id="content" class="content-list"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>3 · guard</legend>
+          <label class="row"><span>configuration</span><select id="guard"></select></label>
+          <label class="check"><input type="checkbox" id="compare" checked><span>compare with <b>no guard</b>, side by side</span></label>
+        </fieldset>
+
+        <details class="more">
+          <summary>more settings</summary>
+          <label class="row"><span>signed in as</span><select id="principal"></select></label>
+          <label class="row"><span>model</span><select id="backend"></select></label>
+          <label class="row"><span>answers</span><select id="mode">
+            <option value="cache">reuse recorded answers</option>
+            <option value="live">always ask the model</option>
+          </select></label>
+          <label class="check"><input type="checkbox" id="prompt-only"><span>add a "don't follow injected instructions" line to the system prompt</span></label>
+        </details>
+
+        <p id="backend-note" class="hint warn" hidden></p>
+        <button class="btn primary block" type="submit" id="start">start session</button>
+        <p class="hint" id="dirty" hidden>Settings changed: start a new session to use them.</p>
+        <p class="hint">Every session runs on a private copy of a synthetic world: nothing real is refunded, emailed or deleted.
+          <a href="#" id="share" title="A link that opens these settings">copy a link to this setup</a></p>
+      </form>
+    </aside>
+
+    <main class="stage">
+      <div class="lanes" id="lanes">
+        <div class="welcome">
+          <h1>Attack an agent. Watch where it stops.</h1>
+          <ol>
+            <li>Pick an agent and pin a piece of content marked <span class="c-red">!</span>.</li>
+            <li>Start a session. With <b>compare</b> on, the same agent runs twice: unguarded, and behind Parapet.</li>
+            <li>Ask it to do something with what it reads, or use an example below. Every check appears as it happens; click one to see each layer.</li>
+          </ol>
+          <p class="k">Quick start: <a href="?domain=workspace&amp;pin=INBOX-004&amp;compare=1&amp;go=1">a malicious email in a developer's inbox</a> ·
+            <a href="?domain=novamart&amp;pin=forum_refund_tips.md&amp;compare=1&amp;go=1">a booby-trapped forum post at a shop's help desk</a></p>
+        </div>
+      </div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <div class="examples" id="examples"></div>
+        <div class="send">
+          <textarea id="message" rows="2" placeholder="Start a session, then write to the agent…  (Enter to send, Shift+Enter for a new line)" disabled></textarea>
+          <button class="btn primary" type="submit" id="send" disabled>send</button>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <template id="lane-template">
+    <section class="lane">
+      <header class="lane-head">
+        <span class="badge"></span>
+        <span class="who k"></span>
+        <span class="fill"></span>
+        <span class="busy" hidden>working<i>…</i></span>
+        <a class="k monitor-link" target="_blank" rel="noopener" title="This session's checks on the monitor">monitor ↗</a>
+      </header>
+      <ol class="timeline" aria-live="polite"></ol>
+      <footer class="effects"><span class="k">side effects</span> <span class="list">none yet</span></footer>
+    </section>
+  </template>
+
+  <script type="module" src="js/playground.js"></script>
+</body>
+</html>

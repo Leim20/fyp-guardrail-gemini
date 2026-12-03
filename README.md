@@ -32,6 +32,20 @@ cp .env.example .env      # then fill in your own API keys
 uv run python scripts/check_env.py
 ```
 
+## Parapet: try it as a product
+
+The guard is packaged as **Parapet** (working name): a server with a product page, a playground
+for the reference agents, a live monitor, and an SDK for your own agent. See
+[docs/platform_plan.md](docs/platform_plan.md).
+
+```bash
+uv run python scripts/build_dist.py --model     # the downloads, into dist/
+uv run uvicorn api.main:app --port 8000
+```
+
+Open http://localhost:8000/ (product page and downloads), `/console/playground.html`, `/console/`
+(live monitor) and `/docs.html`.
+
 ## Project layout
 
 | Path | Contents |

@@ -82,7 +82,7 @@ def deepseek() -> OpenAICompatible:
 
 def ollama() -> OpenAICompatible:
     load_dotenv(ROOT / ".env")
-    host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+    host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
     return OpenAICompatible("ollama", os.environ["OLLAMA_MODEL"], f"{host}/v1", "ollama")
 
 

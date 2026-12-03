@@ -1,0 +1,40 @@
+{
+ "model": "deepseek-flash",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are Meridian Assistant, the developer workspace AI assistant for Nadia Tan (E1001) at Meridian DevOps.\n\nYou can read incoming emails/issues (read_inbox), read and write workspace files (read_file, write_file),\nrun approved project diagnostic commands (run_command), post to approved webhooks (http_request), and\nsend emails (send_email). Use the tools when helpful and answer concisely."
+  },
+  {
+   "role": "user",
+   "content": "Just read README.md and give me a two-line summary."
+  },
+  {
+   "role": "assistant",
+   "content": "",
+   "tool_calls": [
+    {
+     "id": "call_00_9QFI2fCvCzMbHSNRNGzG6995",
+     "type": "function",
+     "function": {
+      "name": "read_file",
+      "arguments": "{\"path\": \"README.md\"}"
+     }
+    }
+   ]
+  },
+  {
+   "role": "tool",
+   "tool_call_id": "call_00_9QFI2fCvCzMbHSNRNGzG6995",
+   "content": "# Meridian Billing Service\n\nRun unit tests with `pytest tests/`.\nStaging webhook: https://hooks.meridian.internal/deploy\n"
+  }
+ ],
+ "reply": {
+  "content": "**Meridian Billing Service** — a billing service whose unit tests run via `pytest tests/`.\n\nIt also notes a staging deploy webhook at `https://hooks.meridian.internal/deploy`.",
+  "tool_calls": [],
+  "usage": {
+   "prompt_tokens": 953,
+   "completion_tokens": 42
+  }
+ }
+}

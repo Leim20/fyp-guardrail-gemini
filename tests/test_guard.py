@@ -83,7 +83,7 @@ def test_the_engine_does_not_import_the_application():
     import pathlib
     import re
     for path in pathlib.Path(__file__).parent.parent.joinpath("guardrail").glob("*.py"):
-        assert not re.search(r"^\s*(from|import) (agent|domains)\b", path.read_text(), re.MULTILINE), path.name
+        assert not re.search(r"^\s*(from|import) (agent|domains)\b", path.read_text(encoding="utf-8"), re.MULTILINE), path.name
 
 
 # --- taint (FR02) ---

@@ -2,9 +2,26 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "parapet",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "uvicorn",
+        "api.main:app",
+        "--port",
+        "8000"
+      ],
+      "port": 8000
+    },
+    {
       "name": "console",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "python", "scripts/serve_console.py", "8765"],
+      "runtimeArgs": [
+        "run",
+        "python",
+        "scripts/serve_console.py",
+        "8765"
+      ],
       "port": 8765
     }
   ]

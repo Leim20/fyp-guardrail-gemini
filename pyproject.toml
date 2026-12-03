@@ -45,3 +45,4 @@ packages = ["guardrail", "domains", "agent", "api", "evaluation", "training"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = [".", "sdk"]   # sdk/: the Parapet client, as an application would install it

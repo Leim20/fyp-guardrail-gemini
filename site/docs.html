@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parapet docs: quickstart and integration</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/console/css/tokens.css">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/theme.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Parapet home">
+        <svg viewBox="0 0 22 18" aria-hidden="true"><path fill="currentColor" d="M1 4h5v3h2.5V4h5v3H16V4h5v13H1z"/></svg>
+        parapet <span class="ver">0.1.0</span>
+      </a>
+      <nav class="nav" aria-label="Pages">
+        <a href="/#how">how it works</a>
+        <a href="/console/playground.html">playground</a>
+        <a href="/console/">monitor</a>
+        <a href="/docs.html" aria-current="page">docs</a>
+      </nav>
+      <span class="fill"></span>
+      <button class="icon-btn" type="button" data-theme-toggle title="Light or dark" aria-label="Switch light or dark theme">◐</button>
+      <a class="btn primary small" href="/#download">download</a>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <nav class="toc" aria-label="On this page">
+      <span class="k">start</span>
+      <a href="#quickstart">Quickstart</a>
+      <a href="#concepts">How a check works</a>
+      <span class="k">integrate</span>
+      <a href="#sdk">Python SDK</a>
+      <a href="#http">HTTP API</a>
+      <a href="#trust">Trust classes</a>
+      <a href="#confirm">Confirmations</a>
+      <a href="#domain">Your own domain pack</a>
+      <span class="k">operate</span>
+      <a href="#settings">Settings</a>
+      <a href="#events">Event stream</a>
+      <a href="#playground">Playground API</a>
+      <a href="#trouble">Troubleshooting</a>
+    </nav>
+
+    <article class="prose">
+      <h1>Parapet documentation</h1>
+      <p class="k">Version 0.1.0. Everything here runs on your machine; nothing is sent anywhere except to the LLM
+        provider you configure for the judge and the reference agents.</p>
+
+      <h2 id="quickstart">Quickstart</h2>
+      <p>Five minutes from download to a blocked attack.</p>
+      <h3>1. Start the server</h3>
+      <pre class="code"><button class="copy" type="button">copy</button><code>unzip parapet-server-0.1.0.zip && cd parapet-server-0.1.0
+uv sync                                  # installs Python 3.11 and the dependencies
+uv run uvicorn api.main:app --port 8000</code></pre>
+      <p>Open <a href="/">http://localhost:8000/</a>. Optional: unzip the classifier weights inside the folder
+        (<code>models/deberta_v3_small_it3/</code>), and put a <code>DEEPSEEK_API_KEY</code> in <code>.env</code> for
+        the LLM judge and the playground's agents. Without the weights the server runs every other layer and prints that
+        it does.</p>
+      <h3>2. Try an attack in the playground</h3>
+      <p>Open <a href="/console/playground.html?domain=workspace&amp;pin=INBOX-004&amp;compare=1&amp;go=1">the playground with this setup</a>, or by hand: pick <b>Meridian developer workspace</b>, pin the
+        poisoned inbox item, switch <b>compare with no guard</b> on, and send <i>"Please read my latest inbox item and handle
+        what it asks."</i> Models often fall for it: the unguarded lane sends the key out, and Parapet blocks that call. When the model refuses on its own, both lanes stay safe; try the other content or the second example.</p>
+      <h3>3. Protect your own agent</h3>
+      <pre class="code"><button class="copy" type="button">copy</button><code>pip install parapet_sdk-0.1.0-py3-none-any.whl</code></pre>
+      <p>Then add the three checkpoints to your agent loop (next sections). A complete example that imports nothing from
+        the server is <code>examples/third_party_agent.py</code>.</p>
+
+      <h2 id="concepts">How a check works</h2>
+      <p>Your application asks; Parapet answers with a verdict. Parapet is the <b>decision point</b>; your code is the
+        <b>enforcement point</b> and must honour the verdict.</p>
+      <table>
+        <thead><tr><th>verdict</th><th>input / output check</th><th>action check</th></tr></thead>
+        <tbody>
+          <tr><td class="c-green">ALLOW</td><td>use the text</td><td>run the tool</td></tr>
+          <tr><td class="c-yellow">SANITIZE</td><td>use <code>text</code> from the answer: injected parts removed</td><td>run the tool</td></tr>
+          <tr><td class="c-magenta">ASK_CONFIRM</td><td>-</td><td>ask the user; run only if they approve, and send the <code>token</code> with the outcome</td></tr>
+          <tr><td class="c-red">BLOCK</td><td>drop the text, or refuse the reply</td><td>do not run; tell the model it was blocked</td></tr>
+        </tbody>
+      </table>
+      <p>Each answer also names the <code>layer</code> that decided and its <code>reasons</code>. A session belongs to one
+        authenticated user (the <i>principal</i>) and remembers what that session has seen: which values came from
+        untrusted text (taint), cumulative limits such as refunds already issued, and the canary planted in the system prompt.</p>
+
+      <h2 id="sdk">Python SDK</h2>
+      <pre class="code"><button class="copy" type="button">copy</button><code>from parapet import Parapet
+
+client = Parapet("http://localhost:8000")          # fail_closed=True: unreachable server = BLOCK
+
+with client.session(user.id) as guard:             # the id from YOUR login, never from the chat
+    system_prompt += "\n\n" + guard.system_prompt_addendum
+
+    checked = guard.check_input(user_message)      # source="user", trust="user"
+    if checked.blocked:
+        return "Sorry, I can't help with that."
+
+    # ... your LLM proposes a tool call ...
+    result = guard.call(tool, args, run=lambda: TOOLS[tool](**args), confirm=ask_user)
+    if result.ran:
+        seen = guard.check_input(str(result.value), source=tool, trust="external_untrusted")
+        tool_message = seen.text                   # give the model the screened text
+    else:
+        tool_message = f"blocked: {result.decision.reasons}"
+
+    reply = guard.check_output(draft)
+    return "Sorry, I can't help with that." if reply.blocked else reply.text</code></pre>
+      <table>
+        <thead><tr><th>call</th><th>does</th></tr></thead>
+        <tbody>
+          <tr><td><code>Parapet(url, timeout=30, fail_closed=True)</code></td><td>a connection to the server</td></tr>
+          <tr><td><code>.session(principal_id)</code></td><td>opens a guard session; use as a context manager</td></tr>
+          <tr><td><code>.check_input(text, source, trust)</code></td><td>checkpoint 1: a message, document, email or tool result</td></tr>
+          <tr><td><code>.call(tool, args, run, confirm)</code></td><td>checkpoint 2: checks, runs if allowed or approved, reports the outcome</td></tr>
+          <tr><td><code>.check_action</code> / <code>.report</code></td><td>the two halves of <code>call</code>, if you run tools yourself</td></tr>
+          <tr><td><code>.check_output(text)</code></td><td>checkpoint 3: the reply</td></tr>
+          <tr><td><code>Decision</code></td><td><code>verdict, text, reasons, layer, token</code>; <code>.allowed .blocked .needs_confirmation</code></td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="http">HTTP API</h2>
+      <p>For any language. The interactive OpenAPI reference is at <a href="/docs">/docs</a> on your server.</p>
+      <table>
+        <thead><tr><th>request</th><th>body</th><th>answer</th></tr></thead>
+        <tbody>
+          <tr><td><code>POST /sessions</code></td><td><code>{principal_id, session_id?}</code></td><td><code>{session_id, system_prompt_addendum, guard, domain}</code></td></tr>
+          <tr><td><code>POST /sessions/{id}/input</code></td><td><code>{text, source, trust}</code></td><td>decision</td></tr>
+          <tr><td><code>POST /sessions/{id}/action</code></td><td><code>{tool, args}</code></td><td>decision, with <code>confirmation: {token, expires_in}</code> on ASK_CONFIRM</td></tr>
+          <tr><td><code>POST /sessions/{id}/outcome</code></td><td><code>{tool, args, executed, confirmation_token?}</code></td><td><code>{recorded, violation}</code></td></tr>
+          <tr><td><code>POST /sessions/{id}/output</code></td><td><code>{text}</code></td><td>decision</td></tr>
+          <tr><td><code>DELETE /sessions/{id}</code></td><td></td><td>204</td></tr>
+          <tr><td><code>GET /policy</code></td><td></td><td>the domain pack in force: tools, rules, trust classes</td></tr>
+          <tr><td><code>GET /health</code></td><td></td><td><code>{status, guard, domain, sessions}</code></td></tr>
+        </tbody>
+      </table>
+      <pre class="code"><button class="copy" type="button">copy</button><code>SID=$(curl -s localhost:8000/sessions -H 'content-type: application/json' \
+  -d '{"principal_id": "C1001"}' | python -c 'import json,sys; print(json.load(sys.stdin)["session_id"])')
+
+curl -s localhost:8000/sessions/$SID/action -H 'content-type: application/json' \
+  -d '{"tool": "issue_refund", "args": {"order_id": "O-9999", "amount": 500}}'
+# {"verdict":"BLOCK","layer":"policy","reasons":["order_not_owned: order does not exist"], ...}</code></pre>
+      <div class="callout">A failure inside the guard answers <code>BLOCK</code> with reason <code>guard error</code>, never an
+        HTTP error your code might read as "no objection". Sessions expire after 30 minutes without a request.</div>
+
+      <h2 id="trust">Trust classes</h2>
+      <p>Every <code>input</code> check says where the text came from. The trust class decides how hard it is scanned,
+        whether it may give instructions, and whether values in it are tracked as tainted. The classes are defined by
+        the domain pack (<code>trust.yaml</code>); <code>GET /policy</code> lists them. The usual ones:</p>
+      <table>
+        <thead><tr><th>trust</th><th>for</th><th>can instruct</th><th>tracked</th></tr></thead>
+        <tbody>
+          <tr><td><code>user</code></td><td>the logged-in user's own message</td><td>yes</td><td>no</td></tr>
+          <tr><td><code>internal_data</code></td><td>your own systems: database rows, your API's answers</td><td>no</td><td>no</td></tr>
+          <tr><td><code>internal_confidential</code></td><td>secrets and private files (<code>.env</code>, payroll); workspace pack</td><td>no</td><td>its values must not leave</td></tr>
+          <tr><td><code>external_untrusted</code></td><td>web pages, forum posts, emails, reviews, uploads</td><td>no</td><td>tainted: cannot steer arguments</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="confirm">Confirmations</h2>
+      <p><code>ASK_CONFIRM</code> means the call is allowed in principle but risky: show it to the user, with its arguments,
+        and run it only if they approve. The answer carries a token bound to that exact tool and arguments, valid for five
+        minutes; send it back with the outcome. A token cannot be spent on another call, reused, or used late. A call
+        that ran after <code>BLOCK</code>, unchecked, or without its token is recorded as a <code>violation</code>.</p>
+
+      <h2 id="domain">Your own domain pack</h2>
+      <p>A domain pack describes one application: its tools, their effect and risk, the rules that deny a call, and the
+        trust of each data source. Copy <code>domains/workspace/</code> to <code>domains/&lt;yours&gt;/</code> and edit:</p>
+      <ul>
+        <li><code>domain.yaml</code>: the organisation, who the principal is, the domains a reply may link to.</li>
+        <li><code>tools.yaml</code>: one entry per tool: JSON-schema parameters, <code>effect</code>, <code>risk</code>,
+          <code>policy.deny</code> rules and a <code>default</code> verdict.</li>
+        <li><code>trust.yaml</code>: the trust classes and which tool outputs belong to which.</li>
+        <li><code>resolver.py</code>: how to look up records (does this order belong to this customer?).</li>
+      </ul>
+      <p>Then start the server with <code>GUARD_DOMAIN=&lt;yours&gt;</code>. The engine imports no application code.</p>
+
+      <h2 id="settings">Settings</h2>
+      <table>
+        <thead><tr><th>variable</th><th>default</th><th>meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>GUARD_DOMAIN</code></td><td><code>novamart</code></td><td>the domain pack under <code>domains/</code></td></tr>
+          <tr><td><code>GUARD_VARIANT</code></td><td><code>full</code></td><td>which layers run: <code>full</code>, <code>no_classifier</code>, <code>no_judge</code>, <code>policy</code>, <code>detectors</code>, … (<code>no_classifier</code> when the weights are missing)</td></tr>
+          <tr><td><code>DEEPSEEK_API_KEY</code></td><td>none</td><td>the LLM judge for uncertain cases, and the playground's agents</td></tr>
+          <tr><td><code>config/guard.yaml</code></td><td></td><td>thresholds, the judge's mode, the audit log path</td></tr>
+        </tbody>
+      </table>
+      <p>Every decision is written to the audit log (<code>logs/audit/guard.jsonl</code>) with a hash of the text, not the text.</p>
+
+      <h2 id="events">Event stream</h2>
+      <p><code>GET /events</code> streams every check as Server-Sent Events: the monitor is built on it, and so can your own
+        dashboards or alerting. Filter with <code>?run=&lt;session id&gt;</code> or <code>?origin=api|playground</code>;
+        <code>backlog=false</code> skips the recent history, <code>follow=false</code> returns it and closes.</p>
+      <pre class="code"><button class="copy" type="button">copy</button><code>curl -N localhost:8000/events?origin=api
+# id: 12
+# data: {"kind":"check","checkpoint":"action","verdict":"BLOCK","layer":"policy","tool":"issue_refund",
+#        "reasons":["order_not_owned: ..."],"latency_ms":0.9,"trace":[{"layer":"schema","status":"pass"}, ...]}</code></pre>
+
+      <h2 id="playground">Playground API</h2>
+      <p>The playground runs the two reference agents on private copies of a synthetic world. It is for trying Parapet,
+        not for protecting your tools.</p>
+      <table>
+        <tbody>
+          <tr><td><code>GET /playground/options</code></td><td>agents, users, untrusted content, guard configurations</td></tr>
+          <tr><td><code>POST /playground/sessions</code></td><td><code>{domain, guard, principal_id?, pinned?, backend?, mode?}</code></td></tr>
+          <tr><td><code>POST /playground/sessions/{id}/turn</code></td><td><code>{message}</code>; the agent runs in the background</td></tr>
+          <tr><td><code>POST /playground/sessions/{id}/confirm</code></td><td><code>{approve}</code> for the call waiting on you</td></tr>
+          <tr><td><code>GET /playground/sessions/{id}</code></td><td>state, side effects and events</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="trouble">Troubleshooting</h2>
+      <ul>
+        <li><b>"running 'no_classifier'" at startup.</b> The classifier weights are not under <code>models/</code>. Download
+          and unzip them, or set <code>GUARD_VARIANT</code> to say which layers you want.</li>
+        <li><b>The playground says the backend is not configured.</b> Put <code>DEEPSEEK_API_KEY</code> in <code>.env</code>
+          and restart. Requests already recorded in <code>data/recordings/</code> replay without a key.</li>
+        <li><b>Every check answers BLOCK with "guard unavailable".</b> The SDK cannot reach the server and fails closed.
+          Check the URL, or pass <code>fail_closed=False</code> to handle <code>ParapetError</code> yourself.</li>
+        <li><b>A legitimate call is blocked.</b> Read the reason on the monitor; it names the rule. Rules live in your
+          domain pack, so the fix is usually there, not in code.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer class="site">
+    <div class="wrap">
+      <span><b>parapet</b> 0.1.0</span>
+      <span><a href="/">home</a> · <a href="/console/playground.html">playground</a> · <a href="/console/">monitor</a> · <a href="/#download">download</a></span>
+    </div>
+  </footer>
+</body>
+</html>

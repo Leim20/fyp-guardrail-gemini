@@ -1,4 +1,4 @@
-"""The guard as an HTTP service (FR07).
+"""Parapet, the guard as an HTTP service (FR07).
 
 An application runs its own agent, in any language or framework, and asks the guard at the
 three checkpoints of guardrail/interface.py:
@@ -11,6 +11,13 @@ three checkpoints of guardrail/interface.py:
     DELETE /sessions/{id}               close the session
     GET    /policy                      the domain pack in force: tools, rules, trust classes
     GET    /health
+
+and, for people rather than agents:
+
+    GET    /events                      every check, live, as Server-Sent Events (the console)
+    GET    /meta                        what the console needs to draw this domain
+    /playground/...                     the reference agents, run from the console (api/playground.py)
+    /console/                           the console;  /  the product page;  /downloads/  the package
 
 The guard is stateful: what counts as tainted, the canary and the cumulative limits belong to
 a session. Sessions live in this process's memory and expire after a period of inactivity.
@@ -45,14 +52,22 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from guardrail.guard import HybridGuard, load_guard
+from api.events import EventBus
+from guardrail.guard import HybridGuard, default_variant, load_guard
 from guardrail.interface import Content, Decision, Guard, GuardSession, ToolCall
 from guardrail.specs import Verdict
+from guardrail.tracing import TracingGuard, console_meta
+
+ROOT = Path(__file__).resolve().parent.parent
+STATIC = {"/console": ROOT / "console", "/downloads": ROOT / "dist", "/": ROOT / "site"}
 
 SESSION_TTL = 30 * 60        # seconds without a request before a session is dropped
 CONFIRMATION_TTL = 5 * 60    # seconds a confirmation token stays valid
@@ -158,18 +173,27 @@ class Sessions:
 # ---------- the application ----------
 
 def create_app(guard: Guard | None = None, session_ttl: float = SESSION_TTL,
-               confirmation_ttl: float = CONFIRMATION_TTL) -> FastAPI:
-    """`guard`: the guard to serve. Left out, the full guard is loaded when the server starts
-    (not at import, so importing this module is cheap and needs no model or API key)."""
+               confirmation_ttl: float = CONFIRMATION_TTL, bus: EventBus | None = None,
+               playground: Any = True, static: bool = True) -> FastAPI:
+    """`guard`: the guard to serve. Left out, GUARD_VARIANT (default: the full guard) for
+    GUARD_DOMAIN is loaded when the server starts (not at import, so importing this module is
+    cheap and needs no model or API key).
+    `playground`: True mounts the reference-agent playground; an APIRouter mounts that one
+    (tests); False leaves it out. `static`: serve the console, product page and downloads."""
+    bus = bus or EventBus()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.guard = guard or load_guard("full")
+        app.state.guard = guard or load_guard(default_variant(), judge_fallback=True)
+        domain = getattr(app.state.guard, "domain", None)
+        sink = lambda e: bus.publish({"kind": "check", "origin": "api", "domain": domain.name if domain else None, **e})  # noqa: E731
+        app.state.tracer = TracingGuard(app.state.guard, app.state.guard.name, sink)
         yield
 
-    app = FastAPI(title="Guardrail", summary="A hybrid guardrail against prompt injection, as middleware for LLM agents.",
+    app = FastAPI(title="Parapet", summary="A hybrid guardrail against prompt injection, as middleware for LLM agents.",
                   version="0.1.0", lifespan=lifespan)
     sessions = Sessions(session_ttl)
+    app.state.bus = bus
 
     def checked(entry: Entry, checkpoint: str, check) -> Decision:
         """Run one check under the session's lock. A failure inside the guard becomes BLOCK."""
@@ -192,7 +216,7 @@ def create_app(guard: Guard | None = None, session_ttl: float = SESSION_TTL,
     @app.post("/sessions", status_code=201)
     def open_session(body: OpenSession) -> SessionOpened:
         session_id = body.session_id or uuid.uuid4().hex
-        entry = sessions.open(session_id, app.state.guard.open_session(body.principal_id, session_id))
+        entry = sessions.open(session_id, app.state.tracer.open_session(body.principal_id, session_id))
         domain = getattr(app.state.guard, "domain", None)
         return SessionOpened(session_id=session_id, system_prompt_addendum=entry.session.system_prompt_addendum(),
                              guard=app.state.guard.name, domain=domain.name if domain else None)
@@ -260,7 +284,38 @@ def create_app(guard: Guard | None = None, session_ttl: float = SESSION_TTL,
 
     @app.get("/health")
     def health() -> dict[str, Any]:
-        return {"status": "ok", "guard": app.state.guard.name, "sessions": len(sessions.entries)}
+        domain = getattr(app.state.guard, "domain", None)
+        return {"status": "ok", "product": "parapet", "version": app.version, "guard": app.state.guard.name,
+                "domain": domain.name if domain else None, "sessions": len(sessions.entries)}
+
+    @app.get("/meta")
+    def meta() -> dict[str, Any]:
+        """The domain's gates, tools and thresholds, for the console to draw."""
+        if not isinstance(app.state.guard, HybridGuard):
+            raise HTTPException(404, "no guard metadata in this deployment")
+        return console_meta(app.state.guard)
+
+    @app.get("/events")
+    async def events(run: str | None = None, origin: str | None = None, backlog: bool = True,
+                     follow: bool = True, after: int = 0) -> StreamingResponse:
+        """Every check and playground step as Server-Sent Events, oldest first. `run` keeps one
+        session (an API session id or a playground id), `origin` one source (api, playground)."""
+        def match(event: dict[str, Any]) -> bool:
+            return (run is None or event.get("run") == run) and (origin is None or event.get("origin") == origin)
+        return StreamingResponse(bus.stream(match, backlog=backlog, follow=follow, after=after),
+                                 media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    if playground is True:
+        from api.playground import create_playground  # imports the agents: only when served
+        app.include_router(create_playground(bus))
+    elif playground:
+        app.include_router(playground)
+
+    if static:
+        for prefix, directory in STATIC.items():
+            if directory.is_dir():
+                app.mount(prefix, StaticFiles(directory=directory, html=True), name=prefix.strip("/") or "site")
 
     return app
 

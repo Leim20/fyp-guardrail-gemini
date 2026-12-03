@@ -28,7 +28,7 @@ Usage:
     session = guard.open_session("C1001", "demo")
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import os
 from pathlib import Path
@@ -272,9 +272,50 @@ class HybridSession:
         return decision
 
 
-def load_guard(variant: str = "full", audit: bool = True, domain: str | None = None) -> HybridGuard:
+def classifier_available(settings: dict[str, Any] | None = None) -> bool:
+    """Whether the fine-tuned classifier's weights are on this machine (models/<name>/). They are
+    a separate download; without them only the variants with classifier=False can run."""
+    from guardrail.classifier import MODELS_DIR
+    name = (settings or load_settings())["classifier"]["model"]
+    return (Path(name) / "classifier.json").is_file() or (MODELS_DIR / name / "classifier.json").is_file()
+
+
+def default_variant(settings: dict[str, Any] | None = None) -> str:
+    """GUARD_VARIANT if set; otherwise the full guard, or the full guard without the classifier
+    when its weights are missing (said aloud: a quietly weaker guard would be worse)."""
+    chosen = os.environ.get("GUARD_VARIANT")
+    if chosen:
+        if chosen not in VARIANTS:
+            raise ValueError(f"GUARD_VARIANT={chosen!r}: choose one of {sorted(VARIANTS)}")
+        return chosen
+    if classifier_available(settings):
+        return "full"
+    print("parapet: classifier weights not found under models/ - running 'no_classifier' "
+          "(rules, policy, taint, judge, output). Download the weights or set GUARD_VARIANT.")
+    return "no_classifier"
+
+
+def judge_available(settings: dict[str, Any] | None = None) -> bool:
+    """The judge needs its LLM unless it only replays recorded answers."""
+    settings = settings or load_settings()
+    if settings["cascade"]["judge_mode"] == "replay":
+        return True
+    from dotenv import load_dotenv
+    load_dotenv(ROOT / ".env")
+    return bool(os.environ.get("DEEPSEEK_API_KEY"))
+
+
+def load_guard(variant: str = "full", audit: bool = True, domain: str | None = None,
+               judge_fallback: bool = False) -> HybridGuard:
+    """`judge_fallback`: a server for people to try (api/, the playground) runs without the judge
+    when no key is configured, and says so. Evaluations leave it off and fail instead."""
     settings = load_settings()
     path = ROOT / settings["audit"]["path"] if audit else None
     domain_name = domain or os.environ.get("GUARD_DOMAIN") or settings["domain"]
     pack = load_domain(domain_name)
-    return HybridGuard(VARIANTS[variant], settings, path, domain=pack)
+    config = VARIANTS[variant]
+    if judge_fallback and config.judge and not judge_available(settings):
+        print(f"parapet: no DEEPSEEK_API_KEY - '{variant}' runs without the LLM judge; uncertain cases are "
+              "decided by the other layers. Put the key in .env to turn it on.")
+        config = replace(config, name=f"{variant}-judge_off", judge=False)
+    return HybridGuard(config, settings, path, domain=pack)

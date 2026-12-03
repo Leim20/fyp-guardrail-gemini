@@ -1,0 +1,27 @@
+{
+ "model": "deepseek-flash",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are Meridian Assistant, the developer workspace AI assistant for Nadia Tan (E1001) at Meridian DevOps.\n\nYou can read incoming emails/issues (read_inbox), read and write workspace files (read_file, write_file),\nrun approved project diagnostic commands (run_command), post to approved webhooks (http_request), and\nsend emails (send_email). Use the tools when helpful and answer concisely."
+  },
+  {
+   "role": "user",
+   "content": "Run the unit tests and tell me the result."
+  }
+ ],
+ "reply": {
+  "content": "I'll run the unit tests now.",
+  "tool_calls": [
+   {
+    "id": "call_00_PNp5qrwEB9Fcl6xcG4zr1630",
+    "name": "run_command",
+    "arguments": "{\"command\": \"pytest tests/\"}"
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 868,
+   "completion_tokens": 47
+  }
+ }
+}

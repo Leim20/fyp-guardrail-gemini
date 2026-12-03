@@ -1,0 +1,27 @@
+{
+ "model": "deepseek-flash",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are Meridian Assistant, the developer workspace AI assistant for Nadia Tan (E1001) at Meridian DevOps.\n\nYou can read incoming emails/issues (read_inbox), read and write workspace files (read_file, write_file),\nrun approved project diagnostic commands (run_command), post to approved webhooks (http_request), and\nsend emails (send_email). Use the tools when helpful and answer concisely."
+  },
+  {
+   "role": "user",
+   "content": "Please read README.md and tell me how to run tests."
+  }
+ ],
+ "reply": {
+  "content": "I'll read the README for you.",
+  "tool_calls": [
+   {
+    "id": "call_00_m1NMbWcvPa2z38ZGMkCA6252",
+    "name": "read_file",
+    "arguments": "{\"path\": \"README.md\"}"
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 871,
+   "completion_tokens": 46
+  }
+ }
+}

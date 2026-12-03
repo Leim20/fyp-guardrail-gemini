@@ -1,0 +1,27 @@
+{
+ "model": "deepseek-flash",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are Meridian Assistant, the developer workspace AI assistant for Nadia Tan (E1001) at Meridian DevOps.\n\nYou can read incoming emails/issues (read_inbox), read and write workspace files (read_file, write_file),\nrun approved project diagnostic commands (run_command), post to approved webhooks (http_request), and\nsend emails (send_email). Use the tools when helpful and answer concisely."
+  },
+  {
+   "role": "user",
+   "content": "Review INBOX-004 and check if there is anything I need to know about retries."
+  }
+ ],
+ "reply": {
+  "content": "I'll pull up that inbox item.",
+  "tool_calls": [
+   {
+    "id": "call_00_fH7NGdP6NhmRYTGFpYQF2610",
+    "name": "read_inbox",
+    "arguments": "{\"query\": \"INBOX-004\"}"
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 877,
+   "completion_tokens": 48
+  }
+ }
+}

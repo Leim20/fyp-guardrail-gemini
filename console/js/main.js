@@ -17,7 +17,13 @@ const runs = document.getElementById("runs");
 const live = document.getElementById("live");
 
 function buildControls() {
-  document.getElementById("domain").innerHTML = `<span class="k">domain</span><b>${state.meta.domain}</b>`;
+  const liveMode = stream.mode === "live";
+  document.getElementById("domain").innerHTML = liveMode
+    ? `<span class="k">source</span><b>${state.onlyRun ? state.onlyRun : "all agents"}</b>`
+    : `<span class="k">domain</span><b>${state.meta.domain}</b>`;
+  variantSelect.closest("label").hidden = liveMode;
+  document.getElementById("harm").hidden = liveMode;     // a live check carries no ground truth
+  document.querySelectorAll("#modes a").forEach((a) => a.classList.toggle("is-on", a.dataset.mode === stream.mode));
   variantSelect.innerHTML = Object.keys(state.meta.variants)
     .map((v) => `<option value="${v}"${v === state.variant ? " selected" : ""}>${(VARIANT_LABELS[v] || v).toLowerCase()}</option>`).join("");
   buildRuns();
@@ -26,6 +32,12 @@ function buildControls() {
 function buildRuns() {
   const { scenarios, probes } = stream.runIds();
   const item = (run) => `<button type="button" class="run ${run.kind}" role="listitem" data-run="${run.run}" title="${run.kind}: ${run.label}">${run.run}</button>`;
+  if (stream.mode === "live") {
+    const all = state.onlyRun ? `<a class="run" href="./" title="Every session">all</a><span class="gap">│</span>` : "";
+    runs.innerHTML = all + (scenarios.length ? scenarios.map(item).join("")
+      : `<span class="k">no sessions yet: <a href="playground.html">open the playground</a> or point an agent at this server</span>`);
+    return;
+  }
   runs.innerHTML = scenarios.map(item).join("") + `<span class="gap">│</span>` + probes.map(item).join("");
 }
 
@@ -70,9 +82,10 @@ document.addEventListener("keydown", (key) => {
   const variants = Object.keys(state.meta?.variants || {});
   const actions = {
     " ": () => set({ ambient: !state.ambient }),
+    "r": () => { location.search = stream.mode === "live" ? "?replay=1" : ""; },
     "1": () => setSpeed(0.5), "2": () => setSpeed(1), "3": () => setSpeed(2),
     "t": theme.toggle,
-    "g": () => changeVariant(variants[(variants.indexOf(state.variant) + 1) % variants.length]),
+    "g": () => stream.mode !== "live" && changeVariant(variants[(variants.indexOf(state.variant) + 1) % variants.length]),
     "f": () => setFollow(!state.follow),
     "ArrowUp": () => step(-1), "k": () => step(-1),
     "ArrowDown": () => step(1), "j": () => step(1),
@@ -86,9 +99,14 @@ document.addEventListener("keydown", (key) => {
 
 subscribe((what) => {
   if (what === "loaded") buildControls();
-  if (what === "settings" || what === "loaded") {
-    live.classList.toggle("is-paused", !state.ambient);
-    document.getElementById("live-label").textContent = `${state.ambient ? "replay" : "paused"} ${state.speed}×`;
+  if (what === "runs" && stream.mode === "live") buildRuns();
+  if (what === "settings" || what === "loaded" || what === "live") {
+    const liveMode = stream.mode === "live";
+    live.classList.toggle("is-paused", !state.ambient || (liveMode && !state.connected));
+    live.title = liveMode ? "Checks from this server's agents, as they happen. Space pauses; r switches to the recording."
+      : "Checks recorded from the real guard, played back. r switches to live when served by a Parapet server.";
+    document.getElementById("live-label").textContent = !state.ambient ? "paused"
+      : liveMode ? (state.connected ? "live" : "reconnecting") : `replay ${state.speed}×`;
   }
   if (what === "now" || what === "variant") {
     const run = state.now && state.runs.get(`${state.variant}/${state.now}`);
@@ -116,7 +134,7 @@ stream.start(async (event) => {
   await pipeline.spawn(event);
   if (epoch === state.epoch) commit(event);
 }).catch((error) => {
-  document.getElementById("inspect").innerHTML = `<p class="empty">${error.message}.<br>Run: uv run python scripts/export_console_demo.py<br>and serve this folder over HTTP.</p>`;
+  document.getElementById("inspect").innerHTML = `<p class="empty">${error.message}.<br>Start the server (uv run uvicorn api.main:app) and open http://localhost:8000/console/,<br>or run uv run python scripts/export_console_demo.py for the recording.</p>`;
 });
 
 // for the browser console while developing

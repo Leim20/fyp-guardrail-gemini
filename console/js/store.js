@@ -29,6 +29,9 @@ export const state = {
   counts: emptyCounts(),
   latencies: [],
   gates: {},            // layer -> how many times it acted
+  mode: "replay",       // live: the server's event stream; replay: the recording
+  onlyRun: null,        // live: one session only (?run=)
+  connected: true,      // live: the event stream is open
 };
 
 function emptyCounts() {
@@ -63,7 +66,7 @@ export function harmExecuted(event) {
 
 // The guard has decided this check: it enters the feed and the totals.
 export function commit(event) {
-  event.at = new Date();
+  event.at = event.at || new Date();
   state.feed.unshift(event);
   if (state.feed.length > 200) state.feed.pop();
   const counts = state.counts;
