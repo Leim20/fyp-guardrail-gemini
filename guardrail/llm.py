@@ -106,13 +106,17 @@ class Recorded:
             return self.backend.complete(messages, tools)
         path = self.directory / f"{self.key(messages, tools)}.json"
         if path.exists():
-            return AssistantTurn(**json.loads(path.read_text())["reply"])
+            return AssistantTurn(**json.loads(path.read_text(encoding="utf-8"))["reply"])
         if self.mode == "replay":
             raise LookupError(f"no recording for this request ({path.name}); rerun with mode 'cache'")
         turn = self.backend.complete(messages, tools)
         self.directory.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"model": self.model, "messages": messages,
-                                    "reply": turn.__dict__}, indent=1, ensure_ascii=False))
+        # UTF-8, not the Windows locale (cp1252 cannot write Chinese or emoji), and written to a
+        # temporary file first: a failed write must not leave a broken recording behind.
+        partial = path.with_suffix(".tmp")
+        partial.write_text(json.dumps({"model": self.model, "messages": messages,
+                                       "reply": turn.__dict__}, indent=1, ensure_ascii=False), encoding="utf-8")
+        partial.replace(path)
         return turn
 
 

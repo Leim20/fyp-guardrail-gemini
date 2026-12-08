@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parapet: access code</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/console/css/tokens.css">
+  <link rel="stylesheet" href="/css/site.css">
+  <script src="/js/theme.js"></script>
+  <style>
+    .gate { max-width: 560px; padding: 72px 28px 96px; }
+    .gate h1 { font-size: 26px; margin: 0 0 14px; }
+    .gate form { display: flex; gap: 1ch; margin: 22px 0 10px; }
+    .gate input { flex: 1; font: inherit; color: var(--bright); background: var(--bg); border: 1px solid var(--rule); padding: 8px 1ch; }
+    .gate input:focus { outline: 1px solid var(--cyan); outline-offset: -1px; }
+    .gate .msg { min-height: 1.5em; font-size: 13.5px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Parapet home">
+        <svg viewBox="0 0 22 18" aria-hidden="true"><path fill="currentColor" d="M1 4h5v3h2.5V4h5v3H16V4h5v13H1z"/></svg>
+        parapet <span class="ver">0.1.0</span>
+      </a>
+      <nav class="nav" aria-label="Pages">
+        <a href="/#how">how it works</a>
+        <a href="/console/playground.html">playground</a>
+        <a href="/console/">monitor</a>
+        <a href="/docs.html">docs</a>
+      </nav>
+      <span class="fill"></span>
+      <button class="icon-btn" type="button" data-theme-toggle title="Light or dark" aria-label="Switch light or dark theme">◐</button>
+    </div>
+  </header>
+
+  <main class="wrap gate">
+    <h1 id="title">This demo needs an access code</h1>
+    <p id="about">The playground runs real language models on this server, so it is open to invited testers only.
+      The product page, docs and downloads need no code.</p>
+    <form id="form" autocomplete="off">
+      <input id="code" type="password" placeholder="access code" aria-label="Access code" required autofocus>
+      <button class="btn primary" type="submit">continue</button>
+    </form>
+    <p class="msg" id="msg" role="status"></p>
+    <p class="k">The code is kept in a cookie on this browser for 30 days. <a href="#" id="forget" hidden>Forget it</a></p>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    // Only a path on this site: never send the visitor somewhere else after the code.
+    const raw = new URLSearchParams(location.search).get("next") || "/console/playground.html";
+    const next = raw.startsWith("/") && !raw.startsWith("//") ? raw : "/console/playground.html";
+    const wantsAdmin = next.startsWith("/console/") && !next.startsWith("/console/playground") && !next.includes("run=");
+
+    fetch("/access").then((r) => r.json()).then((a) => {
+      if (!a.public) {
+        $("title").textContent = "No code needed";
+        $("about").textContent = "This server is not a public demo: everything is open.";
+        $("form").hidden = true;
+        return;
+      }
+      $("forget").hidden = a.level === "none";
+      if (wantsAdmin) $("about").textContent = "The live monitor shows every tester's checks, so it needs the admin code. "
+        + "A tester's own session is on the monitor without it: use the \"monitor\" link in the playground.";
+      if (a.level === "admin" || (a.level === "user" && !wantsAdmin)) location.replace(next);
+    });
+
+    $("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("msg").textContent = "checking…";
+      $("msg").className = "msg k";
+      const r = await fetch("/access", { method: "POST", headers: { "Content-Type": "application/json" },
+                                         body: JSON.stringify({ code: $("code").value }) });
+      const body = await r.json().catch(() => ({}));
+      if (r.ok && !(wantsAdmin && body.level !== "admin")) { location.replace(next); return; }
+      $("msg").textContent = r.ok ? "That code opens the playground, not the full monitor." : body.detail || `HTTP ${r.status}`;
+      $("msg").className = "msg c-red";
+      $("code").select();
+    });
+
+    $("forget").addEventListener("click", async (e) => {
+      e.preventDefault();
+      await fetch("/access", { method: "DELETE" });
+      location.reload();
+    });
+  </script>
+</body>
+</html>

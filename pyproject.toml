@@ -25,9 +25,19 @@ dependencies = [
     "uvicorn[standard]",
     "pyyaml",
     "python-dotenv",
+    "httpx",                    # the agents reach the guard server over HTTP (api/client.py)
+    "parapet-sdk",              # sdk/: `parapet status`, and examples/third_party_agent.py runs as is
     # P5 - evaluation and figures
     "matplotlib",
 ]
+
+[project.scripts]
+parapet = "api.local:main"          # the guard: banner, status window, a pop-up per block; `parapet status`
+meridian = "agent.cli:meridian"     # the developer workspace assistant, protected by that guard
+novamart = "agent.cli:novamart"     # the customer-support assistant, protected by that guard
+
+[tool.uv.sources]
+parapet-sdk = { path = "sdk", editable = true }
 
 [dependency-groups]
 dev = [

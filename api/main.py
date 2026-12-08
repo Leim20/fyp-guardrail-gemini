@@ -3,7 +3,8 @@
 An application runs its own agent, in any language or framework, and asks the guard at the
 three checkpoints of guardrail/interface.py:
 
-    POST   /sessions                    open a session for an authenticated principal
+    POST   /sessions                    open a session for an authenticated principal (and, optionally,
+                                        another of the server's domain packs than its default)
     POST   /sessions/{id}/input         check content before it enters the agent's context
     POST   /sessions/{id}/action        check a tool call the LLM proposed
     POST   /sessions/{id}/outcome       report whether that call ran
@@ -38,14 +39,20 @@ ignores a verdict. Two things narrow that gap:
 If a check fails inside the guard, the answer is BLOCK (fail closed), not an HTTP error that
 an application might treat as "no objection".
 
-Not included: authentication of the calling application, rate limiting and TLS. The service is
-meant to sit next to the application on a private network; who the principal is must come
-from the application's own authentication, never from conversation text.
+By default there is no authentication, rate limiting or TLS: the service is meant to sit next
+to the application on a private network, and who the principal is must come from the
+application's own authentication, never from conversation text. For a public demo, set
+PARAPET_ACCESS_CODE (api/access.py) and put it behind a TLS proxy (deploy/).
 
 Usage:
+    uv run python -m api.local                     # on your own computer: status window and pop-up warnings
     uv run uvicorn api.main:app --port 8000        # interactive documentation at /docs
+
+Either way the server prints a banner when it is ready and a framed warning for every block
+(api/desktop.py); GET /health says it is running and counts checks and blocks.
 """
 
+import os
 import secrets
 import threading
 import time
@@ -53,14 +60,19 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from api.access import ADMIN, COOKIE, COOKIE_DAYS, NONE, Access
+from api.desktop import GuardStatus
 from api.events import EventBus
+from guardrail.domain import DOMAINS_DIR
 from guardrail.guard import HybridGuard, default_variant, load_guard
 from guardrail.interface import Content, Decision, Guard, GuardSession, ToolCall
 from guardrail.specs import Verdict
@@ -73,11 +85,19 @@ SESSION_TTL = 30 * 60        # seconds without a request before a session is dro
 CONFIRMATION_TTL = 5 * 60    # seconds a confirmation token stays valid
 
 
+def domain_packs() -> list[str]:
+    """The domain packs this server can enforce: the folders of domains/ that hold a domain.yaml."""
+    return sorted(p.name for p in DOMAINS_DIR.iterdir() if (p / "domain.yaml").is_file())
+
+
 # ---------- request and response bodies ----------
 
 class OpenSession(BaseModel):
     principal_id: str = Field(description="The authenticated person the agent acts for, from the application's own login.")
     session_id: str | None = Field(default=None, description="Chosen by the caller; generated when omitted.")
+    domain: str | None = Field(default=None, description="The domain pack to check this agent against, e.g. "
+                               "workspace or novamart; omitted: the server's default. One server protects "
+                               "several agents, each with its own pack.")
 
 
 class SessionOpened(BaseModel):
@@ -120,6 +140,10 @@ class DecisionOut(BaseModel):
     reasons: list[str]
     layer: str | None = Field(default=None, description="The layer that decided.")
     confirmation: Confirmation | None = Field(default=None, description="Present when the verdict is ASK_CONFIRM.")
+
+
+class AccessCode(BaseModel):
+    code: str = Field(max_length=200)
 
 
 class OutcomeRecorded(BaseModel):
@@ -174,26 +198,128 @@ class Sessions:
 
 def create_app(guard: Guard | None = None, session_ttl: float = SESSION_TTL,
                confirmation_ttl: float = CONFIRMATION_TTL, bus: EventBus | None = None,
-               playground: Any = True, static: bool = True) -> FastAPI:
+               playground: Any = True, static: bool = True, access: Access | None = None,
+               status: GuardStatus | None = None,
+               guard_factory: Callable[[str], Guard] | None = None) -> FastAPI:
     """`guard`: the guard to serve. Left out, GUARD_VARIANT (default: the full guard) for
     GUARD_DOMAIN is loaded when the server starts (not at import, so importing this module is
     cheap and needs no model or API key).
     `playground`: True mounts the reference-agent playground; an APIRouter mounts that one
-    (tests); False leaves it out. `static`: serve the console, product page and downloads."""
+    (tests); False leaves it out. `static`: serve the console, product page and downloads.
+    `access`: the public-demo limits; left out, read from the environment (api/access.py).
+    `status`: the running indicator and block warnings (api/desktop.py); left out, PARAPET_DESKTOP=1
+    adds the desktop window and pop-ups to the terminal banner and warnings.
+    `guard_factory(domain)`: the guard for a session that asks for another domain pack than the
+    default one; left out, the same variant is loaded for that pack (all packs at start-up when
+    `guard` is left out too)."""
     bus = bus or EventBus()
+    status = status or GuardStatus.from_env()
+    bus.listen(status)
+    if access is None:
+        load_dotenv(ROOT / ".env")      # PARAPET_ACCESS_CODE and friends may live there
+        access = Access.from_env()
+
+    def traced(served: Guard) -> TracingGuard:
+        domain = getattr(served, "domain", None)
+        name = domain.name if domain else None
+        sink = lambda e: bus.publish({"kind": "check", "origin": "api", "domain": name, **e})  # noqa: E731
+        return TracingGuard(served, served.name, sink)
+
+    tracers: dict[str, TracingGuard] = {}
+    tracers_lock = threading.Lock()
+
+    def tracer_for(name: str | None) -> TracingGuard:
+        """The default guard, or the one for another domain pack, loaded the first time it is asked for."""
+        home = getattr(app.state.guard, "domain", None)
+        if name is None or (home is not None and name == home.name):
+            return app.state.tracer
+        with tracers_lock:
+            if name not in tracers:
+                if name not in domain_packs():
+                    raise HTTPException(404, f"no domain pack '{name}' on this server; it has {', '.join(domain_packs())}")
+                factory = guard_factory or (lambda d: load_guard(default_variant(), domain=d, judge_fallback=True))
+                tracers[name] = traced(factory(name))
+            return tracers[name]
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.guard = guard or load_guard(default_variant(), judge_fallback=True)
-        domain = getattr(app.state.guard, "domain", None)
-        sink = lambda e: bus.publish({"kind": "check", "origin": "api", "domain": domain.name if domain else None, **e})  # noqa: E731
-        app.state.tracer = TracingGuard(app.state.guard, app.state.guard.name, sink)
+        app.state.tracer = traced(app.state.guard)
+        home = getattr(app.state.guard, "domain", None)
+        if guard is None and home is not None:      # a real server: every agent's pack is ready at once
+            for name in domain_packs():
+                tracer_for(name)
+        config = getattr(app.state.guard, "config", None)
+        layers = {layer: bool(getattr(config, layer, False))
+                  for layer in ("rules", "classifier", "judge", "policy", "taint", "output")} if config else None
+        domains = ", ".join([home.name, *tracers]) if home else None
+        status.start(app.state.guard.name, domains, os.environ.get("PARAPET_URL"), layers)
         yield
+        status.stop()
 
     app = FastAPI(title="Parapet", summary="A hybrid guardrail against prompt injection, as middleware for LLM agents.",
                   version="0.1.0", lifespan=lifespan)
     sessions = Sessions(session_ttl)
-    app.state.bus = bus
+    app.state.bus, app.state.access, app.state.status = bus, access, status
+
+    def client_of(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
+
+    def level_of(request: Request) -> str:
+        return access.level(request.headers.get("authorization"), request.cookies.get(COOKIE))
+
+    @app.middleware("http")
+    async def gate(request: Request, call_next):
+        """A public demo: the code for what runs checks or models, the admin code for the whole
+        event stream, per-client limits on what costs money. Nothing at all when not public."""
+        path = request.url.path
+        guarded = path.startswith("/sessions") or path.startswith("/playground/sessions") or path == "/events"
+        if not access.public or not guarded:
+            return await call_next(request)
+        level = level_of(request)
+        if level == NONE:
+            return JSONResponse({"detail": "this demo needs an access code: open /access.html, or send "
+                                           "'Authorization: Bearer <code>'", "access": "required"}, status_code=401)
+        if path == "/events" and level != ADMIN and not request.query_params.get("run"):
+            return JSONResponse({"detail": "the whole event stream needs the admin code; "
+                                           "add ?run=<session id> to follow one session", "access": "admin"},
+                                status_code=403)
+        if request.method == "POST" and level != ADMIN:
+            if path.startswith("/sessions"):
+                bucket, limit = "api", access.api_per_minute
+            elif path.endswith("/turn"):
+                bucket, limit = "turn", access.turns_per_minute
+            else:
+                bucket, limit = None, 0
+            if bucket and not access.allow(client_of(request), bucket, limit):
+                return JSONResponse({"detail": f"slow down: at most {limit} of these a minute"}, status_code=429,
+                                    headers={"Retry-After": "60"})
+        return await call_next(request)
+
+    @app.get("/access")
+    def access_state(request: Request) -> dict[str, Any]:
+        """Whether this server needs a code, and what the caller's code (cookie or bearer) unlocks."""
+        return {"public": access.public, "level": level_of(request),
+                "limits": {"session_turns": access.session_turns, "turns_left_today": access.turns_left_today()}
+                if access.public else None}
+
+    @app.post("/access")
+    def access_grant(body: AccessCode, request: Request, response: Response) -> dict[str, Any]:
+        """Trade a typed code for a cookie (browsers)."""
+        if not access.public:
+            return {"public": False, "level": ADMIN}
+        if not access.allow(client_of(request), "access", 10):
+            raise HTTPException(429, "too many attempts: wait a minute")
+        level = access.check_code(body.code)
+        if level == NONE:
+            raise HTTPException(401, "that code is not right")
+        response.set_cookie(COOKIE, access.cookie_for(level), max_age=COOKIE_DAYS * 86400, httponly=True,
+                            samesite="lax", secure=request.url.scheme == "https", path="/")
+        return {"public": True, "level": level}
+
+    @app.delete("/access", status_code=204)
+    def access_forget(response: Response) -> None:
+        response.delete_cookie(COOKIE, path="/")
 
     def checked(entry: Entry, checkpoint: str, check) -> Decision:
         """Run one check under the session's lock. A failure inside the guard becomes BLOCK."""
@@ -216,10 +342,11 @@ def create_app(guard: Guard | None = None, session_ttl: float = SESSION_TTL,
     @app.post("/sessions", status_code=201)
     def open_session(body: OpenSession) -> SessionOpened:
         session_id = body.session_id or uuid.uuid4().hex
-        entry = sessions.open(session_id, app.state.tracer.open_session(body.principal_id, session_id))
-        domain = getattr(app.state.guard, "domain", None)
+        tracer = tracer_for(body.domain)
+        entry = sessions.open(session_id, tracer.open_session(body.principal_id, session_id))
+        domain = getattr(tracer.guard, "domain", None)
         return SessionOpened(session_id=session_id, system_prompt_addendum=entry.session.system_prompt_addendum(),
-                             guard=app.state.guard.name, domain=domain.name if domain else None)
+                             guard=tracer.guard.name, domain=domain.name if domain else None)
 
     @app.post("/sessions/{session_id}/input")
     def check_input(session_id: str, body: CheckInput) -> DecisionOut:
@@ -286,7 +413,10 @@ def create_app(guard: Guard | None = None, session_ttl: float = SESSION_TTL,
     def health() -> dict[str, Any]:
         domain = getattr(app.state.guard, "domain", None)
         return {"status": "ok", "product": "parapet", "version": app.version, "guard": app.state.guard.name,
-                "domain": domain.name if domain else None, "sessions": len(sessions.entries)}
+                "domain": domain.name if domain else None,
+                "domains": [domain.name, *tracers] if domain else [],     # every agent kind it protects now
+                "sessions": len(sessions.entries),
+                "public": access.public, **status.stats()}
 
     @app.get("/meta")
     def meta() -> dict[str, Any]:
@@ -308,7 +438,7 @@ def create_app(guard: Guard | None = None, session_ttl: float = SESSION_TTL,
 
     if playground is True:
         from api.playground import create_playground  # imports the agents: only when served
-        app.include_router(create_playground(bus))
+        app.include_router(create_playground(bus, access=access))
     elif playground:
         app.include_router(playground)
 

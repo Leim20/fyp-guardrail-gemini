@@ -25,4 +25,12 @@ Verdicts: `ALLOW`, `SANITIZE` (use `decision.text`), `ASK_CONFIRM` (ask the user
 confirmation is bound to that exact call), `BLOCK`. When the server cannot be reached, every
 check answers `BLOCK` (fail closed) unless you pass `fail_closed=False`.
 
+See what it stops: `Parapet(url, on_alert=terminal_alert)` prints a framed warning for every
+`BLOCK` and `SANITIZE` (or pass your own function: a log line, a notification, a dialog).
+Check that a guard is running from any terminal:
+
+```bash
+python -m parapet status            # or --url http://host:8000, --watch
+```
+
 No dependencies; Python 3.9+. The guard server is a separate download.

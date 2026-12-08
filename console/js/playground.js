@@ -21,9 +21,15 @@ let tools = {};            // tool -> {effect, risk} for the chosen domain
 let lanes = [];
 let started = null;        // the settings the current lanes were started with
 
+// A public demo asks for its access code once, on /access.html, and comes back here.
+function askForCode() {
+  location.replace(`/access.html?next=${encodeURIComponent(location.pathname + location.search)}`);
+}
+
 async function api(method, path, body) {
   const response = await fetch(path, { method, headers: { "Content-Type": "application/json" },
                                        body: body ? JSON.stringify(body) : undefined });
+  if (response.status === 401) { askForCode(); throw new Error("this demo needs an access code"); }
   const json = response.status === 204 ? {} : await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(json.detail ? (typeof json.detail === "string" ? json.detail : JSON.stringify(json.detail)) : `HTTP ${response.status}`);
   return json;
@@ -76,6 +82,14 @@ function buildForm(preset) {
     `<option value="${name}">${name}${ok ? "" : " (not configured)"}</option>`).join("");
   buildDomain(preset.domain, preset);
   backendNote();
+  if (options.public) {        // a public demo: recorded answers when it can, and a message budget
+    $("mode").value = "cache";
+    $("mode").querySelector("option[value=live]").disabled = true;
+    const note = $("demo-note");
+    note.hidden = false;
+    note.textContent = `Public demo: up to ${options.public.session_turns} messages a session `
+      + `(compare mode spends two), ${options.public.turns_left_today} left today for all testers.`;
+  }
 }
 
 function backendNote() {
@@ -321,6 +335,10 @@ fetch("/health").then((r) => r.json()).then((h) => {
   $("health").textContent = `server ok · ${h.guard}`;
   $("health").className = "health ok";
 }).catch(() => { $("health").textContent = "server unreachable"; $("health").className = "health down"; });
+
+fetch("/access").then((r) => r.json()).then((a) => {
+  if (a.public && a.level === "none") askForCode();
+}).catch(() => {});
 
 api("GET", "/playground/options").then((o) => {
   options = o;

@@ -10,6 +10,7 @@ import { commit, load, set, state } from "./store.js";
 let onEvent = null;      // (event) => Promise that resolves when the check has been decided
 let generation = 0;      // raised to cancel whatever sequence is running
 export let mode = "replay";
+export let liveLocked = false;   // a public demo, and this browser has no admin code: replay instead
 
 const GATES = { input: ["trust", "rules", "classifier", "judge"], action: ["schema", "policy", "taint", "alignment"],
                 output: ["leak", "links", "pii"] };
@@ -69,6 +70,11 @@ async function startLive(run) {
   try {
     const health = await fetch("/health");
     if (!health.ok) return false;
+    const access = await (await fetch("/access")).json();
+    if (access.public && (access.level === "none" || (access.level !== "admin" && !run))) {
+      liveLocked = true;
+      return false;
+    }
   } catch { return false; }
   mode = "live";
   let meta = null;

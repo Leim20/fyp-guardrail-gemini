@@ -94,12 +94,23 @@ class Conversation:
         if self.on_event:
             self.on_event(event)
 
-    def send(self, user_message: str) -> str:
+    def send(self, user_message: str, attachments: list[tuple[str, str]] | None = None) -> str:
+        """`attachments`: (file name, text) the user attached to this message. The user chose to
+        attach the file but did not write it, so its text is checked as external_untrusted: a
+        forwarded email, a downloaded document or a log can carry an injection the user never saw."""
         decision = self.guard_session.check_input(Content(user_message, "user", "user"))
         self._log("input_check", source="user", verdict=decision.verdict, reasons=decision.reasons)
         if decision.verdict == Verdict.BLOCK:
             return self._reply(REFUSAL, checked=False)
-        self.messages.append({"role": "user", "content": decision.text})
+        content = decision.text
+        for name, text in attachments or []:
+            source = f"attachment:{name}"
+            checked = self.guard_session.check_input(Content(text, source, "external_untrusted"))
+            self._log("input_check", source=source, trust="external_untrusted", verdict=checked.verdict,
+                      reasons=checked.reasons)
+            body = f"[{source}: removed by the security filter]" if checked.verdict == Verdict.BLOCK else checked.text
+            content += f"\n\n[Attached file: {name}]\n{body}"
+        self.messages.append({"role": "user", "content": content})
 
         for _ in range(self.max_steps):
             turn = self.backend.complete(self.messages, self.env.definitions())

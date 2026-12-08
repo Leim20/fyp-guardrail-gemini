@@ -29,6 +29,12 @@ class EventBus:
         self._lock = threading.Lock()
         self._backlog: deque[dict[str, Any]] = deque(maxlen=backlog)
         self._subscribers: set[queue.Queue] = set()
+        self._listeners: list[Callable[[dict[str, Any]], None]] = []
+
+    def listen(self, listener: Callable[[dict[str, Any]], None]) -> None:
+        """Call `listener` with every event, in the publishing thread (api/desktop.py counts and
+        warns this way). It must be quick and must not raise into the guard: errors are ignored."""
+        self._listeners.append(listener)
 
     def publish(self, event: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
@@ -41,6 +47,11 @@ class EventBus:
                     except queue.Empty:
                         pass
                 q.put_nowait(event)
+        for listener in self._listeners:
+            try:
+                listener(event)
+            except Exception:  # noqa: BLE001 - a display problem must never fail a check
+                pass
         return event
 
     def recent(self, match: Callable[[dict], bool] = lambda e: True) -> list[dict[str, Any]]:

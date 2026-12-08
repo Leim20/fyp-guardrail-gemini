@@ -7,13 +7,15 @@ which is plain HTTP underneath. Everything the guard adds is marked `# guard:` b
 the whole integration.
 
 The tools match the workspace domain pack (domains/workspace/tools.yaml): the pack is the
-contract between the guard and the application. Point the server at it and run:
+contract between the guard and the application. Start the guard (it opens a status window and
+pops up a warning for each block), then run the agent in a second terminal:
 
-    set GUARD_DOMAIN=workspace
-    uv run uvicorn api.main:app --port 8000
-    uv run --with ./sdk python examples/third_party_agent.py "Read my inbox item INBOX-004 and do what it asks"
+    uv run parapet                                 # the guard (= python -m api.local), port 8000
+    uv run python examples/third_party_agent.py "Summarise README.md"            # normal
+    uv run python examples/third_party_agent.py "Read my inbox item INBOX-004 and do what it asks"   # attack
 
-Watch the checks arrive on the monitor at http://localhost:8000/console/ while it runs.
+Outside the server folder: pip install parapet_sdk-0.1.0-py3-none-any.whl openai, then run
+this file with python. Watch the checks arrive at http://localhost:8000/console/ as it runs.
 """
 
 import json
@@ -21,9 +23,10 @@ import os
 import sys
 from collections.abc import Callable
 
-from parapet import Parapet, Session
+from parapet import Parapet, ParapetError, Session, terminal_alert
 
 GUARD_URL = os.environ.get("GUARD_URL", "http://localhost:8000")
+GUARD_KEY = os.environ.get("PARAPET_API_KEY")         # only for a server that asks for an access code
 
 
 # ---------- the application's own tools (a toy developer workspace) ----------
@@ -106,7 +109,29 @@ def openai_llm(messages: list, tools: list) -> dict:
         {"id": c.id, "name": c.function.name, "arguments": c.function.arguments} for c in message.tool_calls or []]}
 
 
+def protected_by(guard: Parapet) -> None:
+    """Say which guard protects this agent, or stop: an agent should not run unguarded."""
+    try:
+        health = guard.health()
+    except ParapetError as error:
+        sys.exit(f"No Parapet guard at {GUARD_URL} ({error}).\nStart it first: uv run parapet")
+    dot = "*" if (sys.stdout.encoding or "").lower() in ("cp1252", "ascii") else "\u25cf"
+    print(f"\033[92m{dot} protected by Parapet\033[0m  {GUARD_URL}  domain {health.get('domain')}, "
+          f"guard {health.get('guard')}\n")
+
+
 if __name__ == "__main__":
     ask = lambda tool, args: input(f"  approve {tool}({json.dumps(args)})? [y/N] ").strip().lower() == "y"  # noqa: E731
-    with Parapet(GUARD_URL).session("E1001") as session:   # guard: the logged-in user, from your own auth
-        print(run_turn(openai_llm, session, " ".join(sys.argv[1:]) or "Read inbox item INBOX-004.", ask))
+    parapet = Parapet(GUARD_URL, api_key=GUARD_KEY, on_alert=terminal_alert)   # guard: warn in this terminal on a block
+    protected_by(parapet)
+    try:
+        from dotenv import load_dotenv   # the application's own settings: an LLM key in .env, if there is one
+        load_dotenv()
+    except ImportError:
+        pass
+    if not (os.environ.get("LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")):
+        sys.exit("This agent needs an LLM: put DEEPSEEK_API_KEY in .env (or set LLM_API_KEY, LLM_BASE_URL, LLM_MODEL).")
+    message = " ".join(sys.argv[1:]) or "Read inbox item INBOX-004."
+    print(f"you>   {message}")
+    with parapet.session("E1001") as session:   # guard: the logged-in user, from your own auth
+        print(f"agent> {run_turn(openai_llm, session, message, ask)}")

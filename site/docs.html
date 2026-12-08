@@ -41,6 +41,7 @@
       <a href="#domain">Your own domain pack</a>
       <span class="k">operate</span>
       <a href="#settings">Settings</a>
+      <a href="#public">Public demo</a>
       <a href="#events">Event stream</a>
       <a href="#playground">Playground API</a>
       <a href="#trouble">Troubleshooting</a>
@@ -188,6 +189,20 @@ curl -s localhost:8000/sessions/$SID/action -H 'content-type: application/json' 
         </tbody>
       </table>
       <p>Every decision is written to the audit log (<code>logs/audit/guard.jsonl</code>) with a hash of the text, not the text.</p>
+
+      <h2 id="public">Public demo</h2>
+      <p>To put a Parapet server on the internet for testers, set an access code. The pages stay open; what runs a check
+        or a model asks for the code, the whole event stream asks for an admin code, and per-minute and daily limits keep
+        the model bill small. <code>docs/deploy_aws.md</code> and <code>deploy/ec2.sh</code> do all of it on one EC2 instance, with HTTPS.</p>
+      <table>
+        <tbody>
+          <tr><td><code>PARAPET_ACCESS_CODE</code></td><td>testers type it once at <code>/access.html</code>; programs send <code>Authorization: Bearer &lt;code&gt;</code></td></tr>
+          <tr><td><code>PARAPET_ADMIN_CODE</code></td><td>unlocks the full live monitor (every tester's checks)</td></tr>
+          <tr><td><code>PARAPET_SESSION_TURNS</code> · <code>PARAPET_DAILY_TURNS</code></td><td>playground messages per session (30) and per day for everyone (600)</td></tr>
+          <tr><td><code>PARAPET_TURNS_PER_MINUTE</code> · <code>PARAPET_API_PER_MINUTE</code></td><td>per client (12 and 240)</td></tr>
+        </tbody>
+      </table>
+      <pre class="code"><button class="copy" type="button">copy</button><code>guard = Parapet("https://your-demo.example", api_key="the access code")</code></pre>
 
       <h2 id="events">Event stream</h2>
       <p><code>GET /events</code> streams every check as Server-Sent Events: the monitor is built on it, and so can your own

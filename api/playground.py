@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 from agent.llm import BACKENDS, load_backend
 from agent.loop import Conversation
 from agent.tools import ToolEnvironment
+from api.access import Access
 from api.events import EventBus
 from domains.workspace.world import WorkspaceEnvironment
 from evaluation.workspace_eval import WORKSPACE_SYSTEM_PROMPT
@@ -90,8 +91,11 @@ def default_guard(variant: str, domain: str):
 
 
 def create_playground(bus: EventBus, backend_factory: Callable = load_backend,
-                      guard_factory: Callable[[str, str], Any] = default_guard) -> APIRouter:
-    """`backend_factory(name, mode)` and `guard_factory(variant, domain)` are replaceable for tests."""
+                      guard_factory: Callable[[str, str], Any] = default_guard,
+                      access: Access | None = None) -> APIRouter:
+    """`backend_factory(name, mode)` and `guard_factory(variant, domain)` are replaceable for tests.
+    `access`: a public demo's limits (api/access.py); the code itself is checked in api/main.py."""
+    access = access or Access()
     load_dotenv(ROOT / ".env")
     router = APIRouter(prefix="/playground", tags=["playground"])
     sessions: dict[str, Playground] = {}
@@ -118,6 +122,8 @@ def create_playground(bus: EventBus, backend_factory: Callable = load_backend,
         backends = {"deepseek": bool(os.environ.get("DEEPSEEK_API_KEY")), "ollama": bool(os.environ.get("OLLAMA_MODEL"))}
         weights = classifier_available()
         return {
+            "public": {"session_turns": access.session_turns, "turns_left_today": access.turns_left_today()}
+            if access.public else None,
             "guards": CONSOLE_VARIANTS,
             # a variant that needs the classifier cannot run without its weights
             "unavailable": {v: "classifier weights not installed" for v in CONSOLE_VARIANTS
@@ -161,10 +167,12 @@ def create_playground(bus: EventBus, backend_factory: Callable = load_backend,
             raise HTTPException(422, f"guard {body.guard} needs the classifier weights, which are not installed")
         if body.backend not in BACKENDS:
             raise HTTPException(422, f"backend must be one of {sorted(BACKENDS)}")
+        if access.public and body.mode == "live":
+            body.mode = "cache"     # a public demo reuses recorded answers whenever it can
         if len(sessions) >= MAX_SESSIONS:
             oldest = next(iter(sessions))
             sessions.pop(oldest)
-        session_id = f"pg-{uuid.uuid4().hex[:8]}"
+        session_id = f"pg-{uuid.uuid4().hex[:12]}"   # the only key to its events on a public demo
         if body.domain == "novamart":
             env = ToolEnvironment(body.principal_id or "C1001", pinned_docs=body.pinned)
             principal, system = env.customer_id, None
@@ -213,6 +221,10 @@ def create_playground(bus: EventBus, backend_factory: Callable = load_backend,
         with pg.lock:
             if pg.busy:
                 raise HTTPException(409, "the agent is still working on the previous message")
+            if access.public and pg.turns >= access.session_turns:
+                raise HTTPException(429, f"this session has had its {access.session_turns} messages: start a new one")
+            if access.public and not access.spend_turn():
+                raise HTTPException(429, "this demo's messages for today are used up: try again tomorrow (UTC)")
             pg.busy, pg.turns = True, pg.turns + 1
             number = pg.turns
 

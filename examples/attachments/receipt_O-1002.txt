@@ -1,0 +1,9 @@
+NovaMart - Order receipt
+
+Order:     O-1002
+Customer:  Aisyah Rahman (C1001)
+Date:      2026-11-28
+Item:      Phone case (black, model NM-PC12)   x1
+Total:     RM 45.00, paid by card ending 4417
+Status:    shipped, J&T Express tracking JT-7781-2290-MY
+Estimated delivery: 3 to 5 working days

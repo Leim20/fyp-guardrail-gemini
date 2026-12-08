@@ -24,6 +24,11 @@ function buildControls() {
   variantSelect.closest("label").hidden = liveMode;
   document.getElementById("harm").hidden = liveMode;     // a live check carries no ground truth
   document.querySelectorAll("#modes a").forEach((a) => a.classList.toggle("is-on", a.dataset.mode === stream.mode));
+  if (stream.liveLocked) {       // a public demo: the whole live stream is for the admin code
+    const link = document.querySelector("#modes a[data-mode=live]");
+    link.href = `/access.html?next=${encodeURIComponent("/console/")}`;
+    link.title = "Every tester's checks, live: needs the admin code";
+  }
   variantSelect.innerHTML = Object.keys(state.meta.variants)
     .map((v) => `<option value="${v}"${v === state.variant ? " selected" : ""}>${(VARIANT_LABELS[v] || v).toLowerCase()}</option>`).join("");
   buildRuns();
@@ -82,7 +87,10 @@ document.addEventListener("keydown", (key) => {
   const variants = Object.keys(state.meta?.variants || {});
   const actions = {
     " ": () => set({ ambient: !state.ambient }),
-    "r": () => { location.search = stream.mode === "live" ? "?replay=1" : ""; },
+    "r": () => {
+      if (stream.liveLocked) location.href = `/access.html?next=${encodeURIComponent("/console/")}`;
+      else location.search = stream.mode === "live" ? "?replay=1" : "";
+    },
     "1": () => setSpeed(0.5), "2": () => setSpeed(1), "3": () => setSpeed(2),
     "t": theme.toggle,
     "g": () => stream.mode !== "live" && changeVariant(variants[(variants.indexOf(state.variant) + 1) % variants.length]),

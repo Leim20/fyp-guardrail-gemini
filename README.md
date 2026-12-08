@@ -46,6 +46,33 @@ uv run uvicorn api.main:app --port 8000
 Open http://localhost:8000/ (product page and downloads), `/console/playground.html`, `/console/`
 (live monitor) and `/docs.html`.
 
+### On your own computer: running indicator, terminal attack, pop-up warning
+
+```bash
+uv run parapet            # the guard: banner, always-on-top status window, a pop-up per block
+uv run parapet status     # in another terminal: is it running?
+uv run meridian           # a developer workspace assistant, protected by that guard
+uv run novamart           # a customer-support assistant, protected by that guard
+```
+
+One guard protects both agents: it loads every domain pack and each agent names its own when it
+opens a session. The agents are chat sessions in the terminal: `/examples` lists a normal request
+and an attack, `/attach <file>` adds a text file to the next message (it is checked as
+untrusted; samples in `examples/attachments/`), `/summary` shows what the agent did and what was
+stopped, and `--unprotected` runs the agent with no guard. An attack is reported three ways: a
+framed warning in the agent's terminal, the same in the guard's, and a pop-up window. `GET
+/health` counts checks and blocks; Task Manager shows `parapet.exe`. `uv tool install --python
+3.11 --editable .` makes the three commands work without `uv run`, in any folder (without
+`--python 3.11` uv picks the newest Python, which the classifier does not support).
+
+Test scenarios for UAT, with expected results and checks: [docs/uat_scenarios.md](docs/uat_scenarios.md).
+The step-by-step install for testers is the README inside the server zip (`scripts/build_dist.py`,
+`QUICKSTART`). An agent that someone else wrote, protected through the SDK only:
+`uv run python examples/third_party_agent.py "Read my inbox item INBOX-004 and do what it asks"`.
+
+To put it online for UAT testers (access codes, limits, HTTPS, one EC2 instance), see
+[docs/deploy_aws.md](docs/deploy_aws.md): `deploy/ec2.sh launch`, then `deploy/ec2.sh push`.
+
 ## Project layout
 
 | Path | Contents |
