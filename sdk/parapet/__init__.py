@@ -24,6 +24,7 @@ Pure standard library: no dependencies. The guard server is a separate download.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -224,10 +225,41 @@ def _short(text: str, limit: int = 100) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
+def use_colour(stream=None) -> bool:
+    """Whether `stream` can show ANSI colours. Switches them on in the classic Windows console.
+
+    False for a pipe or a file, when NO_COLOR is set, or on a Windows console that cannot show them,
+    so callers print plain text instead of raw escape codes such as <ESC>[92m.
+    """
+    stream = stream or sys.stdout
+    if os.environ.get("NO_COLOR"):
+        return False
+    try:
+        if not stream.isatty():
+            return False
+    except Exception:  # noqa: BLE001 - no isatty: not a terminal
+        return False
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        import msvcrt
+        handle = msvcrt.get_osfhandle(stream.fileno())
+        kernel32 = ctypes.windll.kernel32
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        if mode.value & 0x0004:                 # ENABLE_VIRTUAL_TERMINAL_PROCESSING already on
+            return True
+        return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))
+    except Exception:  # noqa: BLE001 - cosmetic only
+        return False
+
+
 def terminal_alert(checkpoint: str, decision: Decision, checked: dict, stream=None) -> None:
     """An `on_alert` that prints a framed, coloured warning to stderr."""
     stream = stream or sys.stderr
-    red, on_red, yellow, reset = "\033[91m", "\033[41;97m", "\033[93m", "\033[0m"
+    red, on_red, yellow, reset = ("\033[91m", "\033[41;97m", "\033[93m", "\033[0m") if use_colour(stream) else ("",) * 4
     title = _TITLES.get((checkpoint, decision.verdict), f"{decision.verdict} AT {checkpoint.upper()}")
     if decision.layer == "client":
         title, advice = "GUARD UNREACHABLE - BLOCKED (fail closed)", "Start the Parapet server, then try again."

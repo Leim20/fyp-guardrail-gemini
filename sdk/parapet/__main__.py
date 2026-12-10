@@ -14,7 +14,7 @@ import os
 import sys
 import time
 
-from parapet import Parapet, ParapetError
+from parapet import Parapet, ParapetError, use_colour
 
 
 def _dot() -> str:
@@ -27,6 +27,12 @@ def _dot() -> str:
 
 
 GREEN, RED, DIM, BOLD, RESET = "\033[92m", "\033[91m", "\033[2m", "\033[1m", "\033[0m"
+
+
+def _plain() -> None:
+    """No colour codes where the output cannot show them (a pipe, a file, NO_COLOR, an old console)."""
+    global GREEN, RED, DIM, BOLD, RESET
+    GREEN = RED = DIM = BOLD = RESET = ""
 
 
 def _uptime(seconds: int | None) -> str:
@@ -65,11 +71,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--watch", action="store_true", help="keep refreshing")
     args = parser.parse_args(argv)
     key = os.environ.get("PARAPET_API_KEY")
+    colour = use_colour(sys.stdout)
+    if not colour:
+        _plain()
     if not args.watch:
         return 0 if status(args.url, key) else 1
     try:
         while True:
-            print("\033[2J\033[H", end="")
+            if colour:
+                print("\033[2J\033[H", end="")
+            elif sys.stdout.isatty():
+                os.system("cls" if os.name == "nt" else "clear")
             status(args.url, key)
             print(f"\n  {DIM}{time.strftime('%H:%M:%S')}  refreshing every 2 s, Ctrl+C to stop{RESET}")
             time.sleep(2)
