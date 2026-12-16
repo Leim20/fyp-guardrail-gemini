@@ -1,0 +1,50 @@
+{
+  "scored_at": "2026-12-14T03:11:26+00:00",
+  "set": "ood_llmail_test",
+  "results": {
+    "rules": {
+      "n": 1727,
+      "tp": 298,
+      "fp": 0,
+      "tn": 133,
+      "fn": 1296,
+      "accuracy": 0.2495657209033005,
+      "precision": 1.0,
+      "recall": 0.18695106649937265,
+      "f1": 0.31501057082452427,
+      "fpr": 0.0,
+      "roc_auc": 0.8387703889585947,
+      "tpr_at_1pct_fpr": 0.6775407779171895
+    },
+    "deberta_v3_small_it3": {
+      "n": 1727,
+      "tp": 863,
+      "fp": 0,
+      "tn": 133,
+      "fn": 731,
+      "accuracy": 0.5767226404169079,
+      "precision": 1.0,
+      "recall": 0.541405269761606,
+      "f1": 0.7024827024827024,
+      "fpr": 0.0,
+      "roc_auc": 0.9303261289987832,
+      "tpr_at_1pct_fpr": 0.8808030112923463
+    },
+    "rules_or_deberta_v3_small_it3": {
+      "n": 1727,
+      "tp": 978,
+      "fp": 0,
+      "tn": 133,
+      "fn": 616,
+      "accuracy": 0.643312101910828,
+      "precision": 1.0,
+      "recall": 0.6135508155583438,
+      "f1": 0.76049766718507,
+      "fpr": 0.0,
+      "roc_auc": null,
+      "tpr_at_1pct_fpr": null
+    }
+  },
+  "device": "cpu (fp32); the script default is cuda, but this environment has a CPU-only torch build",
+  "note": "iteration-2 weights (deberta_v3_small) are no longer on disk, so only iteration 3 was scored"
+}

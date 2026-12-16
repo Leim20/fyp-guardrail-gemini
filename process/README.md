@@ -6,7 +6,10 @@
   - `GUARDRAIL_CHANGES.md`, sections "过程中新发现的问题" and "尚未处理".
   - Each tool's `rationale` in `domains/novamart/tools.yaml`. Some exclusions there are
     deliberate scope decisions tied to `docs/threat_model.md`.
-- **The current state as of 2026-11-28:**
+- **Status:** the notes below describe the 2026-11-28 snapshot and are kept as a record. The
+  second domain pack (G2), the Parapet server, SDK, playground and terminal agents were finished
+  after it; see the main `README.md` for the current project. 250 tests pass as of 2026-12-16.
+- **The state as of 2026-11-28:**
   - The guard uses the iteration-3 classifier. This is a reported deviation from the adoption
     rule: `docs/distillation_plan.md` §10 and `GUARDRAIL_CHANGES.md` C1.
   - Probe numbers in the change log before C1 refer to iteration 2.
@@ -42,7 +45,4 @@ These are in the repository root and in `docs/`:
 
 - `.env` (API keys)
 - `.venv/`
-- `models/` (5.5 GB of trained weights)
-
-This repository is a snapshot of the main project's working tree. It is updated by hand and
-does not track every change.
+- `models/` (trained weights; the main `README.md` says how to add the deployed classifier)

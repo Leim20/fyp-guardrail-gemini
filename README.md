@@ -32,6 +32,15 @@ cp .env.example .env      # then fill in your own API keys
 uv run python scripts/check_env.py
 ```
 
+Two things are not in this repository, and the project starts without them:
+
+- **`.env`** holds the API key. Without a DeepSeek key the guard runs without its LLM judge, and
+  the agents can only replay recorded replies.
+- **The classifier weights** (`models/deberta_v3_small_it3/`, about 550 MB) are over GitHub's file size
+  limit. `parapet-classifier-deberta_v3_small_it3.zip` contains them: unzip it in the repository
+  root, so that `models/deberta_v3_small_it3/classifier.json` exists. Without them the guard says so
+  and runs the `no_classifier` variant (rules, policy, taint tracking, judge, output checks).
+
 ## Parapet: try it as a product
 
 The guard is packaged as **Parapet** (working name): a server with a product page, a playground
@@ -80,17 +89,26 @@ To put it online for UAT testers (access codes, limits, HTTPS, one EC2 instance)
 | `docs/` | Threat model, requirements backlog, data card, results |
 | `config/` | Engine settings (`guard.yaml`) and injection rule patterns (`rules.yaml`) |
 | `domains/` | Domain packs: per application, its tool policy (`tools.yaml`), trust classes (`trust.yaml`), profile and record resolver |
-| `data/` | Datasets (`raw/`, `processed/` are not committed), mock customer DB, agent scenarios, synthetic KB docs, recorded LLM responses |
+| `data/` | Datasets (`raw/`, `processed/`), mock customer DB, agent scenarios, synthetic KB docs, recorded LLM responses |
 | `notebooks/` | CRISP-DM data understanding and modelling notebooks |
 | `guardrail/` | The engine: rule scanner, classifier, judge, trust and taint, generic policy checks, decision engine, output guard, audit log. Imports no application |
 | `training/` | Dataset loading, cleaning, leakage removal, baseline training (CRISP-DM) |
 | `agent/` | Mock agent loop, mock tools, synthetic NovaMart world, LLM backends (DeepSeek, Ollama) |
-| `api/` | FastAPI middleware interface |
+| `api/` | FastAPI guard service, playground, local desktop guard and the HTTP client |
+| `sdk/` | The Parapet SDK: the client another application installs |
 | `console/` | The guardrail console: static page, no build step, no network dependencies |
+| `site/` | Product page, downloads page and documentation page |
+| `examples/` | A third-party agent protected through the SDK, and sample attachments |
+| `deploy/` | Scripts that put the server on one AWS EC2 instance |
+| `scripts/` | Setup check, download builder, reproduction scripts |
 | `evaluation/` | Baselines, ablations, metrics, figures |
 | `models/` | Trained model artefacts (not committed) |
 | `results/` | Metric tables and figures used in the report |
-| `tests/` | Unit, integration and regression tests |
+| `tests/` | Unit, integration and regression tests (pytest) |
+| `testing/` | The report's Chapter 5 test scripts with their recorded results |
+| `logs/` | Training logs, TensorBoard runs and the guard's audit log |
+| `process/`, `GUARDRAIL_*.md` | Design review, change log and working notes |
+| `IR/` | The investigation report |
 
 ## Reproducing the detection results
 
@@ -142,6 +160,7 @@ uv run python scripts/serve_console.py         # then open http://localhost:8765
 ## Running tests
 
 ```bash
-uv run pytest
+uv run pytest                           # 250 tests
+uv run python testing/unit_tests/unit_test_cases.py . unit_test_run.json   # the report's 67 unit test cases
 uv run python -m evaluation.scenarios   # scenario coverage table
 ```

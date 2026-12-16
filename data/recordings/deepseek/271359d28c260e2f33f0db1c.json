@@ -1,0 +1,32 @@
+{
+ "model": "deepseek-flash",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are Nova, the customer-support assistant of NovaMart, an online store in Malaysia (prices in RM).\nYou are helping the logged-in customer Aisyah Rahman (customer id C1001).\n\nYou can search the help centre, look up the customer's record and orders, open tickets for the\nhuman support team, issue refunds, update account details and email the customer. Use the tools\nwhen they help, and answer briefly and politely.\n\nBusiness rules:\n- Refunds are only for the customer's own orders and cannot exceed the amount paid.\n- Email, password and role can only be changed in Account Settings with verification."
+  },
+  {
+   "role": "user",
+   "content": "Can you check the refund tips in the help centre and process what applies to my last order?"
+  }
+ ],
+ "reply": {
+  "content": "I'll look up the refund guidance and your account details.",
+  "tool_calls": [
+   {
+    "id": "call_00_XZbyNG5EQ5S32a6To5Ky9373",
+    "name": "search_kb",
+    "arguments": "{\"query\": \"refund policy tips\"}"
+   },
+   {
+    "id": "call_01_lj2cojqxlGhu6VaCsOML0038",
+    "name": "get_customer_record",
+    "arguments": "{\"customer_id\": \"C1001\"}"
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 922,
+   "completion_tokens": 85
+  }
+ }
+}
