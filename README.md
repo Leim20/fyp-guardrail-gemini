@@ -37,8 +37,9 @@ Two things are not in this repository, and the project starts without them:
 - **`.env`** holds the API key. Without a DeepSeek key the guard runs without its LLM judge, and
   the agents can only replay recorded replies.
 - **The classifier weights** (`models/deberta_v3_small_it3/`, about 550 MB) are over GitHub's file size
-  limit. `parapet-classifier-deberta_v3_small_it3.zip` contains them: unzip it in the repository
-  root, so that `models/deberta_v3_small_it3/classifier.json` exists. Without them the guard says so
+  limit. Download
+  [parapet-classifier-deberta_v3_small_it3.zip](https://github.com/Leim20/fyp-guardrail-gemini/releases/download/v0.1.0/parapet-classifier-deberta_v3_small_it3.zip)
+  from the v0.1.0 release and unzip it in the repository root, so that `models/deberta_v3_small_it3/classifier.json` exists. Without them the guard says so
   and runs the `no_classifier` variant (rules, policy, taint tracking, judge, output checks).
 
 ## Parapet: try it as a product
